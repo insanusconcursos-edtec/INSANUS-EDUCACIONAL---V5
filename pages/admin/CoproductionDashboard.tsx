@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   collection, 
   getDocs, 
@@ -28,7 +28,8 @@ import {
   Smartphone,
   Download,
   X,
-  Check
+  Check,
+  RefreshCw
 } from 'lucide-react';
 import { 
   XAxis, 
@@ -40,8 +41,14 @@ import {
   Line
 } from 'recharts';
 import { motion } from 'motion/react';
+import toast from 'react-hot-toast';
 import { Coproducer } from '../../types/coproducer';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import {
+  fetchPagarmeRecipientBalance,
+  normalizeRecipientId,
+  PagarmeRecipientBalance,
+} from '../../services/pagarmeBalanceService';
 
 interface Commission {
   id: string;
@@ -80,7 +87,7 @@ interface CoproducerUser {
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 
 const CoproductionDashboard: React.FC = () => {
-  const { currentUser, userRole } = useAuth();
+  const { currentUser, userRole, userData } = useAuth();
   
   // Register for push notifications
   usePushNotifications();
@@ -96,12 +103,25 @@ const CoproductionDashboard: React.FC = () => {
   const [selectedProductId, setSelectedProductId] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [balance, setBalance] = useState<{ available: number; waiting_funds: number; recipient_name?: string } | null>(null);
+  const [balance, setBalance] = useState<PagarmeRecipientBalance | null>(null);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [showPayoutModal, setShowPayoutModal] = useState(false);
   const [requestingPayout, setRequestingPayout] = useState(false);
   const [payoutMessage, setPayoutMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
+  const balanceRequestSeqRef = useRef(0);
+  const balanceAbortRef = useRef<AbortController | null>(null);
+
+  const resolvedRecipientId = useMemo(() => {
+    return normalizeRecipientId(
+      userProfile?.pagarmeRecipientId ||
+      userProfile?.recipientId ||
+      userData?.pagarmeRecipientId ||
+      userData?.recipientId ||
+      ''
+    );
+  }, [userProfile?.pagarmeRecipientId, userProfile?.recipientId, userData?.pagarmeRecipientId, userData?.recipientId]);
 
   const isCoprodutorRole = userRole === 'COPRODUTOR';
   const [editingRecipientId, setEditingRecipientId] = useState(false);
@@ -151,27 +171,43 @@ const CoproductionDashboard: React.FC = () => {
     return d >= start && d <= end;
   };
 
-  const fetchBalance = async (recipientId: string) => {
-    if (!recipientId || recipientId === 'undefined' || recipientId === 'null' || loadingBalance) return;
-    
+  const fetchBalance = useCallback(async (recipientId: string) => {
+    const cleanId = normalizeRecipientId(recipientId);
+    if (!cleanId || cleanId === 'undefined' || cleanId === 'null') return;
+
+    if (balanceAbortRef.current) {
+      balanceAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    balanceAbortRef.current = controller;
+    const requestSeq = ++balanceRequestSeqRef.current;
+
     setLoadingBalance(true);
+    setBalanceError(null);
     try {
-      const response = await fetch(`/api/payments/pagarme/balance?recipientId=${recipientId}`);
-      if (!response.ok) throw new Error('Falha ao buscar saldo');
-      const data = await response.json();
-      
-      if (data.success && data.balance) {
-        setBalance(data.balance);
+      const result = await fetchPagarmeRecipientBalance(cleanId, controller.signal);
+      if (requestSeq !== balanceRequestSeqRef.current) return;
+
+      if (result.balance) {
+        setBalance(result.balance);
+        setBalanceError(null);
+      } else if (result.error) {
+        setBalanceError(result.error);
       }
     } catch (err) {
+      if (requestSeq !== balanceRequestSeqRef.current) return;
       console.error('Error fetching real-time balance:', err);
+      setBalanceError('Não foi possível sincronizar o saldo.');
     } finally {
-      setLoadingBalance(false);
+      if (requestSeq === balanceRequestSeqRef.current) {
+        setLoadingBalance(false);
+      }
     }
-  };
+  }, []);
 
   const handleUpdateRecipientId = async () => {
-    if (!newRecipientId || !currentUser) return;
+    const cleanNewId = normalizeRecipientId(newRecipientId);
+    if (!cleanNewId || !currentUser) return;
     
     try {
       setLoadingBalance(true);
@@ -182,28 +218,28 @@ const CoproductionDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           uid: currentUser.uid,
-          pagarmeRecipientId: newRecipientId.trim()
+          pagarmeRecipientId: cleanNewId
         })
       });
       
       const data = await response.json();
       if (data.success) {
         toast.success('ID Pagar.me atualizado com sucesso!');
-        setUserProfile((prev: any) => ({ ...prev, pagarmeRecipientId: newRecipientId.trim() }));
+        setUserProfile((prev: any) => ({ ...(prev || {}), pagarmeRecipientId: cleanNewId }));
         setEditingRecipientId(false);
-        fetchBalance(newRecipientId.trim());
+        await fetchBalance(cleanNewId);
       } else {
+        setLoadingBalance(false);
         toast.error('Erro ao atualizar ID: ' + (data.error || 'Erro desconhecido'));
       }
     } catch (err) {
-      toast.error('Erro de conexão ao atualizar ID.');
-    } finally {
       setLoadingBalance(false);
+      toast.error('Erro de conexão ao atualizar ID.');
     }
   };
 
   const handleRequestPayout = async () => {
-    if (!userProfile?.pagarmeRecipientId || !balance?.available || balance.available <= 0) return;
+    if (!resolvedRecipientId || !balance?.available || balance.available <= 0) return;
 
     setRequestingPayout(true);
     setPayoutMessage(null);
@@ -213,7 +249,7 @@ const CoproductionDashboard: React.FC = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          recipientId: userProfile.pagarmeRecipientId,
+          recipientId: resolvedRecipientId,
           amount: balance.available
         })
       });
@@ -228,7 +264,7 @@ const CoproductionDashboard: React.FC = () => {
           text: `Saque de R$ ${liquidFormatted} solicitado (Desconto de R$ ${feeFormatted} de taxa aplicado). O valor cairá em sua conta conforme o prazo bancário.`
         });
         // Refresh balance after payout
-        fetchBalance(userProfile.pagarmeRecipientId);
+        fetchBalance(resolvedRecipientId);
         setTimeout(() => {
           setShowPayoutModal(false);
           setPayoutMessage(null);
@@ -253,15 +289,31 @@ const CoproductionDashboard: React.FC = () => {
     const loadUserData = async () => {
       try {
         const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
-        if (userDoc.exists()) {
-          const data = userDoc.data();
-          setUserProfile(data);
-          if (data.pagarmeRecipientId) {
-            fetchBalance(data.pagarmeRecipientId);
+        let profileData: any = userDoc.exists() ? userDoc.data() : (userData || null);
+
+        // Fallback seguro para coleção 'coproducers' caso o pagarmeRecipientId não esteja no doc de 'users'
+        if (!profileData?.pagarmeRecipientId && !profileData?.recipientId) {
+          try {
+            const coproDoc = await getDoc(doc(db, 'coproducers', currentUser.uid));
+            if (coproDoc.exists()) {
+              const coproData = coproDoc.data();
+              if (coproData?.pagarmeRecipientId) {
+                profileData = { ...(profileData || {}), pagarmeRecipientId: coproData.pagarmeRecipientId };
+              }
+            }
+          } catch (coproErr) {
+            console.warn('Coproducer fallback lookup skipped:', coproErr);
           }
+        }
+
+        if (profileData) {
+          setUserProfile(profileData);
         }
       } catch (err) {
         console.error('Error loading user profile:', err);
+        if (userData) {
+          setUserProfile(userData);
+        }
       }
     };
 
@@ -360,8 +412,8 @@ const CoproductionDashboard: React.FC = () => {
     if (isCoprodutorRole) {
       // Para coprodutores, buscamos tanto pelo UID quanto pelo RecipientId (se disponível na sessão atual)
       const identifiers = [currentUser.uid];
-      if (userProfile?.pagarmeRecipientId) {
-        identifiers.push(userProfile.pagarmeRecipientId);
+      if (resolvedRecipientId) {
+        identifiers.push(resolvedRecipientId);
       }
 
       commissionsQuery = query(
@@ -398,19 +450,18 @@ const CoproductionDashboard: React.FC = () => {
       unsubscribeComms();
       unsubscribeWithdrawals();
     };
-  }, [currentUser, dateFilter, isCoprodutorRole, userProfile?.pagarmeRecipientId]); 
+  }, [currentUser, isCoprodutorRole, resolvedRecipientId]); 
 
-  // Efeito para sincronizar saldo real da Pagar.me
+  // Efeito dedicado para sincronizar saldo real da Pagar.me sem condições de corrida
   useEffect(() => {
-    if (!userProfile?.pagarmeRecipientId || !currentUser) return;
+    if (!resolvedRecipientId || !currentUser) return;
     
-    // Busca inicial do saldo real
-    fetchBalance(userProfile.pagarmeRecipientId);
+    fetchBalance(resolvedRecipientId);
 
     // 1. Assinatura de Saques (Mantemos para integridade local de lançamentos)
     const wQuery = query(
       collection(db, 'withdrawals'), 
-      where('recipientId', '==', userProfile.pagarmeRecipientId)
+      where('recipientId', '==', resolvedRecipientId)
     );
     const unsubscribeWithdrawals = onSnapshot(wQuery, (snap) => {
       let totalWd = 0;
@@ -420,8 +471,11 @@ const CoproductionDashboard: React.FC = () => {
 
     return () => {
       unsubscribeWithdrawals();
+      if (balanceAbortRef.current) {
+        balanceAbortRef.current.abort();
+      }
     };
-  }, [userProfile?.pagarmeRecipientId, currentUser]);
+  }, [resolvedRecipientId, currentUser, fetchBalance]);
 
 
 
@@ -759,20 +813,32 @@ const CoproductionDashboard: React.FC = () => {
                   </button>
                 </div>
               ) : (
-                <button 
-                  onClick={() => {
-                    setNewRecipientId(userProfile?.pagarmeRecipientId || '');
-                    setEditingRecipientId(true);
-                  }}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all hover:scale-105 active:scale-95 ${userProfile?.pagarmeRecipientId ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/30'}`}
-                >
-                  <div className={`w-2 h-2 rounded-full ${userProfile?.pagarmeRecipientId ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
-                  <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">
-                    {userProfile?.pagarmeRecipientId ? (
-                      balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `PAGAR.ME: ${userProfile.pagarmeRecipientId}`
-                    ) : 'CONECTAR CARTEIRA PAGAR.ME'}
-                  </span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button 
+                    onClick={() => {
+                      setNewRecipientId(resolvedRecipientId || '');
+                      setEditingRecipientId(true);
+                    }}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all hover:scale-105 active:scale-95 ${resolvedRecipientId ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/30'}`}
+                  >
+                    <div className={`w-2 h-2 rounded-full ${resolvedRecipientId ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
+                    <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">
+                      {resolvedRecipientId ? (
+                        balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `PAGAR.ME: ${resolvedRecipientId}`
+                      ) : 'CONECTAR CARTEIRA PAGAR.ME'}
+                    </span>
+                  </button>
+                  {resolvedRecipientId && (
+                    <button
+                      onClick={() => fetchBalance(resolvedRecipientId)}
+                      disabled={loadingBalance}
+                      title="Atualizar saldo Pagar.me"
+                      className="p-2 rounded-xl bg-[#1a1a1a] hover:bg-[#222] border border-[#2a2a2a] text-gray-400 hover:text-green-400 transition-colors disabled:opacity-50"
+                    >
+                      <RefreshCw size={14} className={loadingBalance ? 'animate-spin' : ''} />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -842,7 +908,13 @@ const CoproductionDashboard: React.FC = () => {
               icon: Wallet, 
               color: 'text-green-400',
               isLoading: loadingBalance,
-              secondaryLabel: !userProfile?.pagarmeRecipientId ? 'ID NÃO CONFIGURADO' : balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `RECIPIENTE: ${userProfile.pagarmeRecipientId}`
+              secondaryLabel: !resolvedRecipientId
+                ? 'ID NÃO CONFIGURADO'
+                : balance?.recipient_name
+                  ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}`
+                  : balanceError
+                    ? 'ERRO AO SINCRONIZAR • CLIQUE EM ATUALIZAR'
+                    : `RECIPIENTE: ${resolvedRecipientId}`
             },
             { 
               label: 'A RECEBER', 
@@ -853,7 +925,7 @@ const CoproductionDashboard: React.FC = () => {
             },
             { 
               label: 'TOTAL SACADO (BAIXADO)', 
-              value: ((balance as any)?.transferred || 0) / 100, 
+              value: (balance?.transferred || 0) / 100, 
               icon: ArrowRightCircle, 
               color: 'text-blue-400',
               isLoading: loadingBalance 
@@ -1157,7 +1229,7 @@ const CoproductionDashboard: React.FC = () => {
       )}
 
       {/* Wallet / Balance Section */}
-      {isCoprodutorRole && userProfile?.pagarmeRecipientId && (
+      {isCoprodutorRole && resolvedRecipientId && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}

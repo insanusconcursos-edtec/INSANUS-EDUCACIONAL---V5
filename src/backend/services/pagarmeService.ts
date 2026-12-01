@@ -945,19 +945,29 @@ export const getPagarmeOrderStatus = async (orderId: string) => {
 
 export const getPagarmeRecipientBalance = async (recipientId: string) => {
   try {
-    const cleanId = (recipientId || '').trim();
+    const cleanId = (recipientId || '').replace(/['"\s\u200B-\u200D\uFEFF]/g, '').trim();
     if (!cleanId) throw new Error('ID do recebedor não fornecido para consulta de saldo.');
 
-    const url = `${PAGARME_BASE_URL}/recipients/${cleanId}/balance`;
+    const url = `${PAGARME_BASE_URL}/recipients/${encodeURIComponent(cleanId)}/balance`;
     console.log(`[PAGARME] Buscando saldo para o recebedor: ${cleanId}`);
     
-    const response = await axios.get(url, { headers: getHeaders() });
-    const data = response.data;
+    const response = await axios.get(url, { headers: getHeaders(), timeout: 12000 });
+    const data = response.data || {};
     
-    // Suporte robusto para v5 (objetos aninhados) e fallback para v4
-    const available = data.available?.amount ?? data.available_amount ?? 0;
-    const waiting_funds = data.waiting_funds?.amount ?? data.waiting_funds_amount ?? 0;
-    const transferred = data.transferred?.amount ?? data.transferred_amount ?? 0;
+    // Suporte robusto para v5 (campos diretos ou objetos aninhados) e fallback para v4
+    const parseAmount = (primary: unknown, fallback: unknown): number => {
+      if (typeof primary === 'number' && Number.isFinite(primary)) return primary;
+      if (primary && typeof primary === 'object' && 'amount' in primary) {
+        const amt = Number((primary as { amount?: unknown }).amount);
+        if (Number.isFinite(amt)) return amt;
+      }
+      const fb = Number(fallback);
+      return Number.isFinite(fb) ? fb : 0;
+    };
+
+    const available = parseAmount(data.available, data.available_amount);
+    const waiting_funds = parseAmount(data.waiting_funds, data.waiting_funds_amount);
+    const transferred = parseAmount(data.transferred, data.transferred_amount);
 
     return {
       available,

@@ -147,7 +147,7 @@ const CreateCollaboratorModal = ({
         name, 
         username, 
         role, 
-        pagarmeRecipientId: role === 'seller' ? pagarmeRecipientId : '',
+        pagarmeRecipientId: role === 'seller' ? pagarmeRecipientId.trim() : '',
         permissions 
       };
       if (password) data.password = password;

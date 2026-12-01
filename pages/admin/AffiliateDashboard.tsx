@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { 
   collection, 
   query, 
@@ -34,9 +34,15 @@ import {
   Lock,
   ArrowRightCircle,
   Check,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import {
+  fetchPagarmeRecipientBalance,
+  normalizeRecipientId,
+  PagarmeRecipientBalance,
+} from '../../services/pagarmeBalanceService';
 
 interface Commission {
   id: string;
@@ -54,36 +60,65 @@ interface Commission {
 }
 
 const AffiliateDashboard: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
-  const [balance, setBalance] = useState<{ available: number; waiting_funds: number; transferred: number; recipient_name?: string } | null>(null);
+  const [balance, setBalance] = useState<PagarmeRecipientBalance | null>(null);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [editingRecipientId, setEditingRecipientId] = useState(false);
   const [newRecipientId, setNewRecipientId] = useState('');
+  const balanceRequestSeqRef = useRef(0);
+  const balanceAbortRef = useRef<AbortController | null>(null);
 
-  const fetchBalance = async (recipientId: string) => {
-    if (!recipientId || recipientId === 'undefined' || recipientId === 'null' || loadingBalance) return;
-    
+  const resolvedRecipientId = useMemo(() => {
+    return normalizeRecipientId(
+      userProfile?.pagarmeRecipientId ||
+      userProfile?.recipientId ||
+      userData?.pagarmeRecipientId ||
+      userData?.recipientId ||
+      ''
+    );
+  }, [userProfile?.pagarmeRecipientId, userProfile?.recipientId, userData?.pagarmeRecipientId, userData?.recipientId]);
+
+  const fetchBalance = useCallback(async (recipientId: string) => {
+    const cleanId = normalizeRecipientId(recipientId);
+    if (!cleanId || cleanId === 'undefined' || cleanId === 'null') return;
+
+    if (balanceAbortRef.current) {
+      balanceAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    balanceAbortRef.current = controller;
+    const requestSeq = ++balanceRequestSeqRef.current;
+
     setLoadingBalance(true);
+    setBalanceError(null);
     try {
-      const response = await fetch(`/api/payments/pagarme/balance?recipientId=${recipientId}`);
-      if (!response.ok) throw new Error('Falha ao buscar saldo');
-      const data = await response.json();
-      
-      if (data.success && data.balance) {
-        setBalance(data.balance);
+      const result = await fetchPagarmeRecipientBalance(cleanId, controller.signal);
+      if (requestSeq !== balanceRequestSeqRef.current) return;
+
+      if (result.balance) {
+        setBalance(result.balance);
+        setBalanceError(null);
+      } else if (result.error) {
+        setBalanceError(result.error);
       }
     } catch (err) {
+      if (requestSeq !== balanceRequestSeqRef.current) return;
       console.error('Error fetching real-time balance:', err);
+      setBalanceError('Não foi possível sincronizar o saldo.');
     } finally {
-      setLoadingBalance(false);
+      if (requestSeq === balanceRequestSeqRef.current) {
+        setLoadingBalance(false);
+      }
     }
-  };
+  }, []);
 
   const handleUpdateRecipientId = async () => {
-    if (!newRecipientId || !currentUser) return;
+    const cleanNewId = normalizeRecipientId(newRecipientId);
+    if (!cleanNewId || !currentUser) return;
     
     try {
       setLoadingBalance(true);
@@ -94,19 +129,20 @@ const AffiliateDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           uid: currentUser.uid,
-          pagarmeRecipientId: newRecipientId.trim()
+          pagarmeRecipientId: cleanNewId
         })
       });
       
       const data = await response.json();
       if (data.success) {
-        setUserProfile((prev: any) => ({ ...prev, pagarmeRecipientId: newRecipientId.trim() }));
+        setUserProfile((prev: any) => ({ ...(prev || {}), pagarmeRecipientId: cleanNewId }));
         setEditingRecipientId(false);
-        fetchBalance(newRecipientId.trim());
+        await fetchBalance(cleanNewId);
+      } else {
+        setLoadingBalance(false);
       }
     } catch (err) {
       console.error('Error updating recipient ID:', err);
-    } finally {
       setLoadingBalance(false);
     }
   };
@@ -118,14 +154,15 @@ const AffiliateDashboard: React.FC = () => {
       try {
         const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
         if (userDoc.exists()) {
-          const data = userDoc.data();
-          setUserProfile(data);
-          if (data.pagarmeRecipientId) {
-            fetchBalance(data.pagarmeRecipientId);
-          }
+          setUserProfile(userDoc.data());
+        } else if (userData) {
+          setUserProfile(userData);
         }
       } catch (err) {
         console.error('Error loading user profile:', err);
+        if (userData) {
+          setUserProfile(userData);
+        }
       }
     };
 
@@ -151,6 +188,19 @@ const AffiliateDashboard: React.FC = () => {
 
     return () => unsubscribe();
   }, [currentUser]);
+
+  // Efeito dedicado para sincronizar saldo real da Pagar.me sem condições de corrida
+  useEffect(() => {
+    if (!resolvedRecipientId || !currentUser) return;
+
+    fetchBalance(resolvedRecipientId);
+
+    return () => {
+      if (balanceAbortRef.current) {
+        balanceAbortRef.current.abort();
+      }
+    };
+  }, [resolvedRecipientId, currentUser, fetchBalance]);
 
   // Cálculos de Resumo
   const stats = useMemo(() => {
@@ -277,20 +327,32 @@ const AffiliateDashboard: React.FC = () => {
               </button>
             </div>
           ) : (
-            <button 
-              onClick={() => {
-                setNewRecipientId(userProfile?.pagarmeRecipientId || '');
-                setEditingRecipientId(true);
-              }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all hover:scale-105 active:scale-95 ${userProfile?.pagarmeRecipientId ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/30'}`}
-            >
-              <div className={`w-2 h-2 rounded-full ${userProfile?.pagarmeRecipientId ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
-              <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">
-                {userProfile?.pagarmeRecipientId ? (
-                  balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `PAGAR.ME: ${userProfile.pagarmeRecipientId}`
-                ) : 'CONECTAR CARTEIRA PAGAR.ME'}
-              </span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={() => {
+                  setNewRecipientId(resolvedRecipientId || '');
+                  setEditingRecipientId(true);
+                }}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all hover:scale-105 active:scale-95 ${resolvedRecipientId ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/30'}`}
+              >
+                <div className={`w-2 h-2 rounded-full ${resolvedRecipientId ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
+                <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">
+                  {resolvedRecipientId ? (
+                    balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `PAGAR.ME: ${resolvedRecipientId}`
+                  ) : 'CONECTAR CARTEIRA PAGAR.ME'}
+                </span>
+              </button>
+              {resolvedRecipientId && (
+                <button
+                  onClick={() => fetchBalance(resolvedRecipientId)}
+                  disabled={loadingBalance}
+                  title="Atualizar saldo Pagar.me"
+                  className="p-2 rounded-xl bg-[#1a1a1a] hover:bg-[#222] border border-[#333] text-gray-400 hover:text-green-400 transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw size={14} className={loadingBalance ? 'animate-spin' : ''} />
+                </button>
+              )}
+            </div>
           )}
 
           <div className="hidden md:flex items-center gap-2 bg-[#1a1a1a] px-4 py-2 rounded-lg border border-[#333]">
@@ -309,7 +371,13 @@ const AffiliateDashboard: React.FC = () => {
             icon: Wallet, 
             color: 'text-green-400',
             isLoading: loadingBalance,
-            secondaryLabel: !userProfile?.pagarmeRecipientId ? 'ID NÃO CONFIGURADO' : balance?.recipient_name ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}` : `RECIPIENTE: ${userProfile.pagarmeRecipientId}`
+            secondaryLabel: !resolvedRecipientId
+              ? 'ID NÃO CONFIGURADO'
+              : balance?.recipient_name
+                ? `PAGAR.ME: ${balance.recipient_name.toUpperCase()}`
+                : balanceError
+                  ? 'ERRO AO SINCRONIZAR • CLIQUE EM ATUALIZAR'
+                  : `RECIPIENTE: ${resolvedRecipientId}`
           },
           { 
             label: 'A RECEBER', 

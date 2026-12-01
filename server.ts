@@ -1688,26 +1688,55 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
     }
   });
 
-  // Rota de consulta de saldo Pagar.me
-  app.get('/api/payments/pagarme/balance', async (req, res) => {
+  const handleRecipientBalanceRoute = async (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     try {
-      let recipientId = (req.query.recipientId as string || '').replace(/['"]/g, '').trim();
+      const rawParam = Array.isArray(req.query.recipientId)
+        ? req.query.recipientId[0]
+        : req.query.recipientId;
+      let recipientId = String(rawParam || '')
+        .replace(/['"\s\u200B-\u200D\uFEFF]/g, '')
+        .trim();
+
       if (!recipientId || recipientId.toLowerCase() === 'master' || recipientId.toLowerCase() === 'default') {
-        const envMaster = (process.env.PAGARME_MASTER_RECIPIENT_ID || '').replace(/['"]/g, '').trim();
+        const envMaster = (process.env.PAGARME_MASTER_RECIPIENT_ID || '')
+          .replace(/['"\s\u200B-\u200D\uFEFF]/g, '')
+          .trim();
         recipientId = (envMaster && envMaster.startsWith('re_')) ? envMaster : MASTER_RECIPIENT_ID;
       }
-      
+
+      if (!/^[a-zA-Z0-9_-]{4,80}$/.test(recipientId)) {
+        return res.status(400).json({ success: false, error: 'ID de recebedor Pagar.me inválido.' });
+      }
+
       // Consultando saldo real na Pagar.me
       const balance = await getPagarmeRecipientBalance(recipientId);
       return res.status(200).json({ success: true, balance });
     } catch (error: any) {
       console.error("Erro ao consultar saldo Pagar.me:", error.message);
-      return res.status(500).json({ success: false, error: error.message || 'Erro interno no servidor' });
+      const statusCode = error.response?.status && error.response.status >= 400 && error.response.status < 600
+        ? error.response.status
+        : 500;
+      return res.status(statusCode).json({
+        success: false,
+        error: error.response?.data?.message || 'Erro ao consultar saldo Pagar.me'
+      });
     }
-  });
+  };
+
+  // Rotas de consulta de saldo Pagar.me (principal + rota direta sem index.ts para compatibilidade total)
+  app.get('/api/payments/pagarme/balance', handleRecipientBalanceRoute);
+  app.get('/api/payments/pagarme/recipient-balance', handleRecipientBalanceRoute);
 
   // Rota de consulta de saldo MASTER Pagar.me
   app.get('/api/payments/pagarme/balance/master', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
     try {
       const currentMasterId = (process.env.PAGARME_MASTER_RECIPIENT_ID || MASTER_RECIPIENT_ID).trim();
       console.log(`[MASTER_BALANCE] Consultando saldo da Empresa Master. ID: ${currentMasterId}`);
@@ -1716,7 +1745,7 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
       return res.status(200).json({ success: true, balance });
     } catch (error: any) {
       console.error("[MASTER_BALANCE] Erro ao consultar saldo MASTER Pagar.me:", error.message);
-      return res.status(500).json({ success: false, error: error.message || 'Erro interno no servidor' });
+      return res.status(500).json({ success: false, error: 'Erro ao consultar saldo MASTER Pagar.me' });
     }
   });
 

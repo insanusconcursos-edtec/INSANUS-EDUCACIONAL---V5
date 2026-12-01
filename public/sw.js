@@ -1,4 +1,4 @@
-// SW v2
+// SW v3
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
@@ -8,7 +8,15 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  event.respondWith(fetch(event.request).catch(() => {}));
+  try {
+    const url = new URL(event.request.url);
+    if (url.pathname.startsWith('/api/')) {
+      return;
+    }
+  } catch (e) {
+    return;
+  }
+  event.respondWith(fetch(event.request));
 });
 
 // Suporte a Notificações Push
