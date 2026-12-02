@@ -4,8 +4,10 @@ import {
   RotateCcw, ChevronLeft, ChevronRight, CheckCircle2, Circle, AlertTriangle, Lightbulb, 
   BookOpen, CheckSquare, Sparkles, Filter, ChevronDown, ChevronUp, Eye, EyeOff,
   Volume2, X, ArrowLeft, ArrowRight, Shuffle, CornerDownRight, ExternalLink, Scissors,
-  History, Flag, BarChart3, Sun, Moon
+  History, Flag, BarChart3, Sun, Moon, Loader2
 } from 'lucide-react';
+import { ref, getBlob } from 'firebase/storage';
+import { storage } from '../../../../services/firebase';
 import { 
   InteractiveMapData, MindmapNode, MindmapNodeColor, MindmapBlock, MindmapNodeDetail, InteractiveMatrix, 
   InteractiveQuestao, InteractiveFlashcard, InteractiveMapStudentProgress,
@@ -315,8 +317,8 @@ export function InteractiveLessonPlayer({ content, lessonId, embeddedInModal = f
   const { currentUser } = useAuth();
   const userId = currentUser?.uid || 'guest';
 
-  // Extrai os dados do mapa com segurança (aceita objeto ou string JSON)
-  const mapData: InteractiveMapData | null = useMemo(() => {
+  // Extrai os dados inline do mapa com segurança (aceita objeto ou string JSON - compatibilidade total com mapas antigos)
+  const inlineMapData: InteractiveMapData | null = useMemo(() => {
     const raw = (content as any).interactiveMapJson || content.interactiveMapData;
     if (raw) {
       if (typeof raw === 'object' && raw.mindmap) {
@@ -346,6 +348,98 @@ export function InteractiveLessonPlayer({ content, lessonId, embeddedInModal = f
     }
     return null;
   }, [content]);
+
+  // Suporte a mapas hospedados no Firebase Storage (interactiveMapUrl) para arquivos > 1 MB
+  const [remoteMapData, setRemoteMapData] = useState<InteractiveMapData | null>(null);
+  const [isLoadingRemote, setIsLoadingRemote] = useState<boolean>(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState<number>(0);
+
+  useEffect(() => {
+    if (inlineMapData || !content.interactiveMapUrl) {
+      setRemoteMapData(null);
+      setIsLoadingRemote(false);
+      setRemoteError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadRemoteMap = async () => {
+      setIsLoadingRemote(true);
+      setRemoteError(null);
+      try {
+        let jsonText = '';
+        try {
+          const response = await fetch(content.interactiveMapUrl!, { signal: controller.signal });
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          jsonText = await response.text();
+        } catch (fetchErr: any) {
+          if (cancelled || fetchErr?.name === 'AbortError') return;
+          // Fallback via Firebase Storage SDK caso o fetch direto falhe
+          const storageRef = ref(storage, content.interactiveMapUrl!);
+          const blob = await getBlob(storageRef);
+          jsonText = await blob.text();
+        }
+
+        if (cancelled) return;
+        const parsed = JSON.parse(jsonText);
+        if (!parsed || typeof parsed !== 'object' || !parsed.mindmap) {
+          throw new Error('Estrutura do arquivo .JSON do mapa interativo é inválida.');
+        }
+        setRemoteMapData(parsed as InteractiveMapData);
+      } catch (err: any) {
+        if (cancelled || err?.name === 'AbortError') return;
+        console.error('[InteractiveLessonPlayer] Erro ao carregar mapa remoto:', err);
+        setRemoteError('Não foi possível carregar o mapa interativo. Verifique sua conexão e tente novamente.');
+        setRemoteMapData(null);
+      } finally {
+        if (!cancelled) {
+          setIsLoadingRemote(false);
+        }
+      }
+    };
+
+    loadRemoteMap();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [inlineMapData, content.interactiveMapUrl, retryTick]);
+
+  const mapData = inlineMapData || remoteMapData;
+
+  if (isLoadingRemote) {
+    return (
+      <div className="w-full max-w-6xl mx-auto p-12 rounded-2xl bg-[#0e1117] border border-gray-800 text-center my-6 flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-10 h-10 text-purple-400 animate-spin" />
+        <h3 className="text-base font-bold text-gray-200">Carregando Mapa Interativo...</h3>
+        <p className="text-xs text-gray-500">Baixando estrutura de revisão, quadros, questões e flashcards.</p>
+      </div>
+    );
+  }
+
+  if (remoteError && !mapData) {
+    return (
+      <div className="w-full max-w-6xl mx-auto p-8 rounded-2xl bg-[#0e1117] border border-red-900/40 text-center my-6 flex flex-col items-center justify-center gap-3">
+        <AlertTriangle className="w-10 h-10 text-red-400" />
+        <h3 className="text-base font-bold text-gray-200">Erro ao carregar Mapa Interativo</h3>
+        <p className="text-xs text-gray-400 max-w-md">{remoteError}</p>
+        <button
+          type="button"
+          onClick={() => setRetryTick(prev => prev + 1)}
+          className="mt-2 px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-colors"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Tentar novamente
+        </button>
+      </div>
+    );
+  }
 
   // Se não houver mapa válido
   if (!mapData || !mapData.mindmap) {

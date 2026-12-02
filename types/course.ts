@@ -240,6 +240,15 @@ export interface CourseFormData {
 // --- NOVO: Tipos de Conteúdo ---
 export type ContentType = 'video' | 'pdf' | 'link' | 'text' | 'embed' | 'interactive_map';
 
+export interface CourseInteractiveMapSummary {
+  disciplina: string;
+  assunto: string;
+  nodeCount: number;
+  matrixCount: number;
+  questionCount: number;
+  flashcardCount: number;
+}
+
 export interface CourseContent {
   id: string;
   lessonId: string;
@@ -271,6 +280,9 @@ export interface CourseContent {
   // Mapa / Revisão Interativo
   interactiveMapData?: InteractiveMapData | string | null;
   interactiveMapJson?: string | null;
+  interactiveMapUrl?: string | null;
+  interactiveMapFileName?: string | null;
+  interactiveMapSummary?: CourseInteractiveMapSummary | null;
 }
 
 // --- NOVO: Interface de Matrícula (Enrollment) ---

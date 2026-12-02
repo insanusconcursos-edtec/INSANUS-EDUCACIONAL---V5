@@ -37,6 +37,35 @@ const LESSONS_COLLECTION = 'course_lessons';
 const CONTENTS_COLLECTION = 'course_contents';
 const EDITAL_COLLECTION = 'course_edital'; 
 
+// Limite seguro para armazenamento inline no Firestore (máximo rígido do Firestore é 1.048.576 bytes / 1 MiB)
+const MAX_INLINE_INTERACTIVE_MAP_BYTES = 700_000;
+
+const getUtf8ByteSize = (text: string): number => {
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch {
+    return new Blob([text]).size;
+  }
+};
+
+const normalizeInteractiveMapString = (rawMap: unknown): string | null => {
+  if (!rawMap) return null;
+  if (typeof rawMap === 'object') {
+    return JSON.stringify(rawMap);
+  }
+  if (typeof rawMap === 'string') {
+    const trimmed = rawMap.trim();
+    if (!trimmed) return null;
+    try {
+      // Minifica o JSON para remover espaços/indentação desnecessários
+      return JSON.stringify(JSON.parse(trimmed));
+    } catch {
+      return trimmed;
+    }
+  }
+  return null;
+};
+
 export const courseService = {
   // --- AUXILIARES ---
   
@@ -454,6 +483,10 @@ export const courseService = {
             if (content.commentedAnswerKeyUrl) {
               clonedCommentedKeyUrl = await courseService.cloneStorageFile(content.commentedAnswerKeyUrl);
             }
+            let clonedInteractiveMapUrl = content.interactiveMapUrl;
+            if (content.type === 'interactive_map' && content.interactiveMapUrl) {
+              clonedInteractiveMapUrl = await courseService.cloneStorageFile(content.interactiveMapUrl);
+            }
 
             const newContentData: any = {
               ...content,
@@ -461,6 +494,10 @@ export const courseService = {
               commentedAnswerKeyUrl: clonedCommentedKeyUrl || null,
               lessonId: newLessonRef.id
             };
+            if (content.type === 'interactive_map') {
+              newContentData.interactiveMapUrl = clonedInteractiveMapUrl || null;
+              await courseService.prepareInteractiveMapPayload(newContentData, newLessonRef.id);
+            }
             delete newContentData.id;
             operations.push({ ref: newContentRef, data: newContentData });
           }));
@@ -686,14 +723,22 @@ export const courseService = {
           if (content.commentedAnswerKeyUrl) {
             clonedCommentedKeyUrl = await courseService.cloneStorageFile(content.commentedAnswerKeyUrl);
           }
+          let clonedInteractiveMapUrl = content.interactiveMapUrl;
+          if (content.type === 'interactive_map' && content.interactiveMapUrl) {
+            clonedInteractiveMapUrl = await courseService.cloneStorageFile(content.interactiveMapUrl);
+          }
 
-          const newContentData = { 
+          const newContentData: any = { 
             ...toPlainObject(content), 
             fileUrl: clonedFileUrl || null,
             commentedAnswerKeyUrl: clonedCommentedKeyUrl || null,
             lessonId: newLessonRef.id 
           };
-          delete (newContentData as any).id;
+          if (content.type === 'interactive_map') {
+            newContentData.interactiveMapUrl = clonedInteractiveMapUrl || null;
+            await courseService.prepareInteractiveMapPayload(newContentData, newLessonRef.id);
+          }
+          delete newContentData.id;
           operations.push({ ref: contentRef, data: newContentData });
         }
       }
@@ -818,14 +863,22 @@ export const courseService = {
           if (content.commentedAnswerKeyUrl) {
             clonedCommentedKeyUrl = await courseService.cloneStorageFile(content.commentedAnswerKeyUrl);
           }
+          let clonedInteractiveMapUrl = content.interactiveMapUrl;
+          if (content.type === 'interactive_map' && content.interactiveMapUrl) {
+            clonedInteractiveMapUrl = await courseService.cloneStorageFile(content.interactiveMapUrl);
+          }
 
-          const newContentData = { 
+          const newContentData: any = { 
             ...toPlainObject(content), 
             fileUrl: clonedFileUrl || null,
             commentedAnswerKeyUrl: clonedCommentedKeyUrl || null,
             lessonId: newLessonRef.id 
           };
-          delete (newContentData as any).id;
+          if (content.type === 'interactive_map') {
+            newContentData.interactiveMapUrl = clonedInteractiveMapUrl || null;
+            await courseService.prepareInteractiveMapPayload(newContentData, newLessonRef.id);
+          }
+          delete newContentData.id;
           operations.push({ ref: contentRef, data: newContentData });
         }
       }
@@ -1493,6 +1546,86 @@ export const courseService = {
 
   // --- CONTEÚDOS ---
 
+  uploadInteractiveMapJson: async (
+    jsonString: string,
+    lessonId: string,
+    fileName?: string | null
+  ): Promise<string> => {
+    const timestamp = Date.now();
+    const rawName = (fileName || 'mapa_interativo.json').trim() || 'mapa_interativo.json';
+    const baseName = rawName.toLowerCase().endsWith('.json') ? rawName : `${rawName}.json`;
+    const safeFileName = baseName.replace(/[/\\#?%]/g, '_');
+    const jsonBlob = new Blob([jsonString], { type: 'application/json' });
+
+    const candidatePaths = [
+      `course_pdfs/interactive_map_${lessonId}_${timestamp}_${safeFileName}`,
+      `class-materials/modules/interactive_map_${lessonId}_${timestamp}_${safeFileName}`
+    ];
+
+    let lastError: unknown = null;
+    for (const path of candidatePaths) {
+      try {
+        const storageRef = ref(storage, path);
+        const snapshot = await uploadBytes(storageRef, jsonBlob, { contentType: 'application/json' });
+        return await getDownloadURL(snapshot.ref);
+      } catch (err: unknown) {
+        lastError = err;
+        const code = (err as { code?: string })?.code || '';
+        if (code !== 'storage/unauthorized' && code !== 'storage/permission-denied') {
+          throw err;
+        }
+      }
+    }
+
+    throw lastError || new Error('Não foi possível enviar o arquivo .JSON para o armazenamento.');
+  },
+
+  prepareInteractiveMapPayload: async (
+    cleanData: Record<string, any>,
+    lessonId?: string
+  ): Promise<void> => {
+    const isInteractiveMap =
+      cleanData.type === 'interactive_map' ||
+      'interactiveMapJson' in cleanData ||
+      'interactiveMapData' in cleanData;
+
+    if (!isInteractiveMap) return;
+
+    const rawMap = cleanData.interactiveMapJson ?? cleanData.interactiveMapData;
+    const normalizedJson = normalizeInteractiveMapString(rawMap);
+
+    if (normalizedJson) {
+      const byteSize = getUtf8ByteSize(normalizedJson);
+      // Nunca duplica o JSON em dois campos no mesmo documento do Firestore
+      cleanData.interactiveMapData = null;
+
+      if (byteSize > MAX_INLINE_INTERACTIVE_MAP_BYTES) {
+        const uploadedUrl = await courseService.uploadInteractiveMapJson(
+          normalizedJson,
+          lessonId || cleanData.lessonId || 'course',
+          cleanData.interactiveMapFileName
+        );
+        cleanData.interactiveMapUrl = uploadedUrl;
+        cleanData.interactiveMapJson = null;
+        cleanData.interactiveMapData = null;
+      } else {
+        cleanData.interactiveMapJson = normalizedJson;
+        cleanData.interactiveMapData = null;
+        cleanData.interactiveMapUrl = null;
+      }
+    } else if (cleanData.interactiveMapUrl) {
+      // Mapa hospedado no Storage sem alteração no arquivo JSON (ex.: edição apenas de título)
+      cleanData.interactiveMapJson = null;
+      cleanData.interactiveMapData = null;
+    }
+
+    Object.keys(cleanData).forEach((key) => {
+      if (cleanData[key] === undefined) {
+        delete cleanData[key];
+      }
+    });
+  },
+
   createContent: async (data: Omit<CourseContent, 'id'>) => {
     try {
       const q = query(
@@ -1504,17 +1637,7 @@ export const courseService = {
       const lastOrder = snapshot.docs.length > 0 ? snapshot.docs[0].data().order : 0;
 
       const cleanData: any = { ...data };
-      if (cleanData.type === 'interactive_map') {
-        const rawMap = cleanData.interactiveMapJson || cleanData.interactiveMapData;
-        if (rawMap && typeof rawMap === 'object') {
-          const jsonStr = JSON.stringify(rawMap);
-          cleanData.interactiveMapJson = jsonStr;
-          cleanData.interactiveMapData = jsonStr;
-        } else if (typeof rawMap === 'string') {
-          cleanData.interactiveMapJson = rawMap;
-          cleanData.interactiveMapData = rawMap;
-        }
-      }
+      await courseService.prepareInteractiveMapPayload(cleanData, data.lessonId);
 
       const docRef = await addDoc(collection(db, CONTENTS_COLLECTION), {
         ...cleanData,
@@ -1562,17 +1685,7 @@ export const courseService = {
 
   updateContent: async (id: string, data: Partial<CourseContent>) => {
     const cleanData: any = { ...data };
-    if (cleanData.type === 'interactive_map') {
-      const rawMap = cleanData.interactiveMapJson || cleanData.interactiveMapData;
-      if (rawMap && typeof rawMap === 'object') {
-        const jsonStr = JSON.stringify(rawMap);
-        cleanData.interactiveMapJson = jsonStr;
-        cleanData.interactiveMapData = jsonStr;
-      } else if (typeof rawMap === 'string') {
-        cleanData.interactiveMapJson = rawMap;
-        cleanData.interactiveMapData = rawMap;
-      }
-    }
+    await courseService.prepareInteractiveMapPayload(cleanData, data.lessonId);
     await updateDoc(doc(db, CONTENTS_COLLECTION, id), cleanData);
   },
 
@@ -1596,6 +1709,10 @@ export const courseService = {
 
         if (content.commentedAnswerKeyUrl) {
             await courseService.safeDeleteStorageFile(content.commentedAnswerKeyUrl);
+        }
+
+        if (content.interactiveMapUrl) {
+            await courseService.safeDeleteStorageFile(content.interactiveMapUrl);
         }
         
         if (content.videoUrl && content.videoPlatform !== 'panda' && content.videoPlatform !== 'youtube') {

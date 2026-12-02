@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { X, Save, Loader2, Upload, Search, Folder, ChevronLeft, PlayCircle, FileText, FileQuestion, Layers, Network, FileJson, CheckCircle2, AlertCircle } from 'lucide-react';
-import { CourseContent, ContentType } from '../../../../../types/course';
+import { X, Save, Loader2, Upload, Search, Folder, ChevronLeft, PlayCircle, FileText, FileQuestion, Layers, Network, FileJson, CheckCircle2, AlertCircle, Cloud } from 'lucide-react';
+import { ref, getBlob } from 'firebase/storage';
+import { CourseContent, ContentType, CourseInteractiveMapSummary } from '../../../../../types/course';
 import { InteractiveMapData } from '../../../../../types/interactiveMap';
 import { courseService } from '../../../../../services/courseService';
+import { storage } from '../../../../../services/firebase';
 import { RichTextEditor } from '../../../../ui/RichTextEditor';
 import { pandaService } from '../../../../../services/pandaService';
 import { extractPandaVideoId, getPandaEmbedUrl, PandaVideo } from '../../../../../utils/pandaUtils';
@@ -46,18 +48,17 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
 
   // Estado para MAPA / REVISÃO (INTERACTIVE_MAP)
   const [jsonFile, setJsonFile] = useState<File | null>(null);
+  const [jsonFileName, setJsonFileName] = useState<string | null>(null);
+  const [existingMapUrl, setExistingMapUrl] = useState<string | null>(null);
+  const [hasModifiedJson, setHasModifiedJson] = useState(false);
+  const [isLoadingRemoteMap, setIsLoadingRemoteMap] = useState(false);
+  const [remoteLoadWarning, setRemoteLoadWarning] = useState<string | null>(null);
+  const [jsonByteSize, setJsonByteSize] = useState<number | null>(null);
   const [jsonRawText, setJsonRawText] = useState('');
   const [isManualJson, setIsManualJson] = useState(false);
   const [parsedMapData, setParsedMapData] = useState<InteractiveMapData | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
-  const [jsonSummary, setJsonSummary] = useState<{
-    disciplina: string;
-    assunto: string;
-    nodeCount: number;
-    matrixCount: number;
-    questionCount: number;
-    flashcardCount: number;
-  } | null>(null);
+  const [jsonSummary, setJsonSummary] = useState<CourseInteractiveMapSummary | null>(null);
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   
   // Panda Media Picker
@@ -185,11 +186,13 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
     return count;
   };
 
-  const validateAndParseJson = (text: string) => {
+  const validateAndParseJson = (text: string, options?: { autoFillTitle?: boolean }) => {
+    const shouldAutoFillTitle = options?.autoFillTitle ?? true;
     if (!text || !text.trim()) {
       setParsedMapData(null);
       setJsonError(null);
       setJsonSummary(null);
+      setJsonByteSize(null);
       return false;
     }
 
@@ -210,8 +213,10 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
 
       setParsedMapData(parsed);
       setJsonError(null);
+      setRemoteLoadWarning(null);
+      setJsonByteSize(new Blob([JSON.stringify(parsed)]).size);
 
-      const summary = {
+      const summary: CourseInteractiveMapSummary = {
         disciplina: parsed.meta.disciplina || 'Geral',
         assunto: parsed.meta.assunto || parsed.meta.titulo || parsed.mindmap.title,
         nodeCount: countNodes(parsed.mindmap),
@@ -222,7 +227,7 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
       setJsonSummary(summary);
 
       // Auto-preenche título se estiver vazio
-      if (!title.trim() && (parsed.meta.titulo || parsed.meta.assunto || parsed.mindmap.title)) {
+      if (shouldAutoFillTitle && !title.trim() && (parsed.meta.titulo || parsed.meta.assunto || parsed.mindmap.title)) {
         setTitle(parsed.meta.titulo || parsed.meta.assunto || parsed.mindmap.title);
       }
 
@@ -230,6 +235,7 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
     } catch (err: any) {
       setParsedMapData(null);
       setJsonSummary(null);
+      setJsonByteSize(null);
       setJsonError(err.message || 'Erro ao validar o arquivo JSON.');
       return false;
     }
@@ -239,72 +245,133 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
     const file = e.target.files?.[0];
     if (!file) return;
     setJsonFile(file);
+    setJsonFileName(file.name);
+    setHasModifiedJson(true);
+    setRemoteLoadWarning(null);
     const reader = new FileReader();
     reader.onload = (event) => {
       const content = event.target?.result as string;
       setJsonRawText(content);
-      validateAndParseJson(content);
+      validateAndParseJson(content, { autoFillTitle: true });
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialData) {
-        setType(initialData.type);
-        setTitle(initialData.title);
-        setVideoUrl(initialData.videoUrl || '');
-        setVideoPlatform(initialData.videoPlatform || 'youtube');
-        setUseAlternativePlayer(initialData.useAlternativePlayer || false);
-        setLinkUrl(initialData.linkUrl || '');
-        setEmbedCode(initialData.embedCode || '');
-        setTextContent(initialData.textContent || '');
-        setExistingPdfUrl(initialData.fileUrl || '');
-        setPdfClassification(initialData.pdfClassification || 'TEORIA');
-        setIsLinkedToPreviousTheory(initialData.isLinkedToPreviousTheory || false);
-        setExistingCommentedAnswerKeyUrl(initialData.commentedAnswerKeyUrl || '');
-        setExistingCommentedAnswerKeyName(initialData.commentedAnswerKeyName || '');
-        setCommentedAnswerKeyFile(null);
+    if (!isOpen) return;
 
-        // Se for MAPA / REVISÃO existente
-        const existingMap = initialData.interactiveMapJson || initialData.interactiveMapData;
-        if (initialData.type === 'interactive_map' && existingMap) {
-          const raw = typeof existingMap === 'string' ? existingMap : JSON.stringify(existingMap, null, 2);
-          setJsonRawText(raw);
-          validateAndParseJson(raw);
-        } else {
-          setJsonFile(null);
-          setJsonRawText('');
-          setIsManualJson(false);
-          setParsedMapData(null);
-          setJsonError(null);
-          setJsonSummary(null);
-        }
-      } else {
-        // Reset
-        setType('video');
-        setTitle('');
-        setVideoUrl('');
-        setVideoPlatform('youtube');
-        setUseAlternativePlayer(false);
-        setLinkUrl('');
-        setEmbedCode('');
-        setTextContent('');
-        setExistingPdfUrl('');
-        setPdfFile(null);
-        setPdfClassification('TEORIA');
-        setIsLinkedToPreviousTheory(false);
-        setExistingCommentedAnswerKeyUrl('');
-        setExistingCommentedAnswerKeyName('');
-        setCommentedAnswerKeyFile(null);
-        setJsonFile(null);
+    const controller = new AbortController();
+    let cancelled = false;
+
+    if (initialData) {
+      setType(initialData.type);
+      setTitle(initialData.title);
+      setVideoUrl(initialData.videoUrl || '');
+      setVideoPlatform(initialData.videoPlatform || 'youtube');
+      setUseAlternativePlayer(initialData.useAlternativePlayer || false);
+      setLinkUrl(initialData.linkUrl || '');
+      setEmbedCode(initialData.embedCode || '');
+      setTextContent(initialData.textContent || '');
+      setExistingPdfUrl(initialData.fileUrl || '');
+      setPdfFile(null);
+      setPdfClassification(initialData.pdfClassification || 'TEORIA');
+      setIsLinkedToPreviousTheory(initialData.isLinkedToPreviousTheory || false);
+      setExistingCommentedAnswerKeyUrl(initialData.commentedAnswerKeyUrl || '');
+      setExistingCommentedAnswerKeyName(initialData.commentedAnswerKeyName || '');
+      setCommentedAnswerKeyFile(null);
+
+      // Reset de estado do mapa antes de carregar os dados atuais
+      setJsonFile(null);
+      setIsManualJson(false);
+      setHasModifiedJson(false);
+      setJsonError(null);
+      setRemoteLoadWarning(null);
+      setIsLoadingRemoteMap(false);
+      setJsonByteSize(null);
+      setExistingMapUrl(initialData.interactiveMapUrl || null);
+      setJsonFileName(initialData.interactiveMapFileName || null);
+
+      // Se for MAPA / REVISÃO existente
+      const existingMap = initialData.interactiveMapJson || initialData.interactiveMapData;
+      if (initialData.type === 'interactive_map' && existingMap) {
+        const raw = typeof existingMap === 'string' ? existingMap : JSON.stringify(existingMap, null, 2);
+        setJsonRawText(raw);
+        validateAndParseJson(raw, { autoFillTitle: false });
+      } else if (initialData.type === 'interactive_map' && initialData.interactiveMapUrl) {
         setJsonRawText('');
-        setIsManualJson(false);
         setParsedMapData(null);
-        setJsonError(null);
+        setJsonSummary(initialData.interactiveMapSummary || null);
+        setIsLoadingRemoteMap(true);
+
+        const loadRemoteJson = async () => {
+          try {
+            let text = '';
+            try {
+              const response = await fetch(initialData.interactiveMapUrl!, { signal: controller.signal });
+              if (!response.ok) throw new Error(`HTTP ${response.status}`);
+              text = await response.text();
+            } catch (fetchErr: any) {
+              if (cancelled || fetchErr?.name === 'AbortError') return;
+              const storageRef = ref(storage, initialData.interactiveMapUrl!);
+              const blob = await getBlob(storageRef);
+              text = await blob.text();
+            }
+            if (cancelled) return;
+            setJsonRawText(text);
+            validateAndParseJson(text, { autoFillTitle: false });
+          } catch (err: any) {
+            if (cancelled || err?.name === 'AbortError') return;
+            console.warn('[ContentModal] Não foi possível pré-carregar o JSON remoto para edição:', err);
+            setRemoteLoadWarning('O arquivo atual está salvo na nuvem. Você pode editar o título normalmente ou selecionar um novo .JSON para substituí-lo.');
+          } finally {
+            if (!cancelled) {
+              setIsLoadingRemoteMap(false);
+            }
+          }
+        };
+
+        loadRemoteJson();
+      } else {
+        setJsonRawText('');
+        setParsedMapData(null);
         setJsonSummary(null);
       }
+    } else {
+      // Reset
+      setType('video');
+      setTitle('');
+      setVideoUrl('');
+      setVideoPlatform('youtube');
+      setUseAlternativePlayer(false);
+      setLinkUrl('');
+      setEmbedCode('');
+      setTextContent('');
+      setExistingPdfUrl('');
+      setPdfFile(null);
+      setPdfClassification('TEORIA');
+      setIsLinkedToPreviousTheory(false);
+      setExistingCommentedAnswerKeyUrl('');
+      setExistingCommentedAnswerKeyName('');
+      setCommentedAnswerKeyFile(null);
+      setJsonFile(null);
+      setJsonFileName(null);
+      setExistingMapUrl(null);
+      setHasModifiedJson(false);
+      setIsLoadingRemoteMap(false);
+      setRemoteLoadWarning(null);
+      setJsonByteSize(null);
+      setJsonRawText('');
+      setIsManualJson(false);
+      setParsedMapData(null);
+      setJsonError(null);
+      setJsonSummary(null);
     }
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [isOpen, initialData]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -346,14 +413,27 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
         data.embedCode = embedCode;
       }
       else if (type === 'interactive_map') {
-        if (!parsedMapData) {
+        const canKeepExistingCloudMap = !hasModifiedJson && !!existingMapUrl;
+        if (!parsedMapData && !canKeepExistingCloudMap) {
           toast.error("O arquivo JSON deve conter as chaves obrigatórias 'meta' e 'mindmap' (com 'id' e 'title').");
           setLoading(false);
           return;
         }
-        const jsonStr = JSON.stringify(parsedMapData);
-        data.interactiveMapJson = jsonStr;
-        data.interactiveMapData = jsonStr;
+
+        if (canKeepExistingCloudMap) {
+          data.interactiveMapUrl = existingMapUrl;
+          data.interactiveMapJson = null;
+          data.interactiveMapData = null;
+          data.interactiveMapFileName = jsonFileName || initialData?.interactiveMapFileName || null;
+          data.interactiveMapSummary = jsonSummary || initialData?.interactiveMapSummary || null;
+        } else if (parsedMapData) {
+          const jsonStr = JSON.stringify(parsedMapData);
+          data.interactiveMapJson = jsonStr;
+          data.interactiveMapData = null;
+          data.interactiveMapUrl = null;
+          data.interactiveMapFileName = jsonFile?.name || jsonFileName || null;
+          data.interactiveMapSummary = jsonSummary || null;
+        }
       }
       else if (type === 'pdf') {
         let finalPdfUrl = existingPdfUrl;
@@ -402,7 +482,8 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
       onClose();
     } catch (error) {
       console.error(error);
-      alert("Erro ao salvar conteúdo.");
+      const message = error instanceof Error ? error.message : 'Erro ao salvar conteúdo.';
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -729,13 +810,17 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
                   >
                     <Upload size={14} /> Selecionar Arquivo .JSON
                   </button>
-                  {jsonFile ? (
-                    <span className="text-emerald-400 text-xs font-bold flex items-center gap-1">
-                      <CheckCircle2 size={12} /> {jsonFile.name}
+                  {isLoadingRemoteMap ? (
+                    <span className="text-purple-300 text-xs font-bold flex items-center gap-1.5">
+                      <Loader2 size={12} className="animate-spin" /> Carregando arquivo .JSON da nuvem...
                     </span>
-                  ) : parsedMapData ? (
-                    <span className="text-purple-300 text-xs font-bold flex items-center gap-1">
-                      <CheckCircle2 size={12} /> Mapa estruturado carregado
+                  ) : jsonFile ? (
+                    <span className="text-emerald-400 text-xs font-bold flex items-center gap-1 text-center break-all">
+                      <CheckCircle2 size={12} className="shrink-0" /> {jsonFile.name}
+                    </span>
+                  ) : parsedMapData || existingMapUrl ? (
+                    <span className="text-purple-300 text-xs font-bold flex items-center gap-1 text-center break-all">
+                      <CheckCircle2 size={12} className="shrink-0" /> {jsonFileName || 'Mapa estruturado carregado'}
                     </span>
                   ) : (
                     <span className="text-gray-500 text-xs">
@@ -751,12 +836,22 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
                   <textarea
                     value={jsonRawText}
                     onChange={(e) => {
+                      setHasModifiedJson(true);
+                      setJsonFile(null);
                       setJsonRawText(e.target.value);
-                      validateAndParseJson(e.target.value);
+                      validateAndParseJson(e.target.value, { autoFillTitle: true });
                     }}
                     className="w-full h-44 bg-black border border-gray-800 rounded-xl p-3 text-purple-200 focus:border-purple-600 outline-none font-mono text-xs custom-scrollbar"
                     placeholder='{ "meta": { "disciplina": "Direito..." }, "mindmap": { "id": "raiz", "title": "..." } }'
                   />
+                </div>
+              )}
+
+              {/* Aviso não bloqueante para arquivos salvos na nuvem */}
+              {remoteLoadWarning && !jsonError && (
+                <div className="p-3 rounded-xl bg-purple-950/30 border border-purple-800/40 text-purple-200 text-xs flex items-start gap-2">
+                  <Cloud size={15} className="text-purple-400 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">{remoteLoadWarning}</p>
                 </div>
               )}
 
@@ -776,11 +871,21 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
               {/* Resumo do Conteúdo Encontrado */}
               {jsonSummary && (
                 <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-3 animate-in fade-in">
-                  <div className="flex items-center gap-2 text-emerald-400">
-                    <CheckCircle2 size={16} />
-                    <span className="text-[11px] font-black uppercase tracking-wider">
-                      Resumo da Estrutura Carregada
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-400">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 size={16} />
+                      <span className="text-[11px] font-black uppercase tracking-wider">
+                        Resumo da Estrutura Carregada
+                      </span>
+                    </div>
+                    {(jsonByteSize !== null || existingMapUrl) && (
+                      <span className="text-[10px] font-bold text-purple-300 flex items-center gap-1">
+                        <Cloud size={12} />
+                        {jsonByteSize !== null
+                          ? `${(jsonByteSize / 1024).toFixed(0)} KB${jsonByteSize > 700_000 ? ' • Envio automático para nuvem' : ''}`
+                          : 'Armazenado na nuvem'}
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-lg bg-black/40 border border-emerald-900/40">
@@ -826,12 +931,12 @@ export function ContentModal({ isOpen, onClose, onSave, initialData, lessonId, c
             <button 
                 type="button" 
                 onClick={handleSubmit} 
-                disabled={loading || (type === 'interactive_map' && (!parsedMapData || !!jsonError))} 
+                disabled={loading || isLoadingRemoteMap || (type === 'interactive_map' && ((!parsedMapData && !existingMapUrl) || !!jsonError))} 
                 className="px-6 py-2 bg-red-600 hover:bg-red-500 text-white font-bold uppercase text-xs rounded disabled:opacity-50 flex items-center gap-2"
             >
                 {loading ? (
                     <>
-                        <Loader2 size={14} className="animate-spin" /> Salvando...
+                        <Loader2 size={14} className="animate-spin" /> {type === 'interactive_map' && jsonByteSize && jsonByteSize > 700_000 ? 'Enviando mapa...' : 'Salvando...'}
                     </>
                 ) : (
                     <>
