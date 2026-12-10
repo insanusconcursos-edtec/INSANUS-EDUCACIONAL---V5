@@ -190,12 +190,15 @@ export const NotificationBell: React.FC = () => {
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 text-zinc-400 hover:text-white transition-colors rounded-full hover:bg-white/5"
+        aria-label="Notificações"
+        title="Notificações"
+        className="z-btn-ghost relative !min-h-[32px] h-8 w-8 !p-0 rounded-lg !text-zinc-400 hover:!text-white"
       >
-        <Bell className="w-5 h-5" />
+        <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 w-4 h-4 bg-brand-red text-white text-[10px] font-bold flex items-center justify-center rounded-full border-2 border-zinc-950 animate-pulse">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-red-600 text-white text-[9px] font-bold flex items-center justify-center rounded-full border border-[#050507] z-num">
             {unreadCount}
           </span>
         )}
@@ -207,14 +210,14 @@ export const NotificationBell: React.FC = () => {
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="absolute right-0 mt-2 w-80 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl z-50 overflow-hidden"
+            className="absolute right-0 mt-2 w-80 bg-[#12141A]/95 backdrop-blur-xl border border-white/[0.12] rounded-xl shadow-2xl z-50 overflow-hidden"
           >
-            <div className="p-4 border-b border-zinc-800 bg-zinc-900/50 flex items-center justify-between">
-              <h3 className="text-xs font-black text-white uppercase tracking-widest">Notificações</h3>
-              <span className="text-[10px] text-zinc-500 uppercase font-bold">{unreadCount} pendentes</span>
+            <div className="p-4 border-b border-white/[0.08] bg-[#0C0D10]/70 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-zinc-100 uppercase tracking-[0.12em]">Notificações</h3>
+              <span className="z-kicker z-num">{unreadCount} pendentes</span>
             </div>
 
-            <div className="max-h-96 overflow-y-auto custom-scrollbar">
+            <div className="max-h-96 overflow-y-auto z-scrollbar">
               {notifications.length === 0 ? (
                 <div className="p-8 text-center">
                   <div className="w-12 h-12 bg-zinc-800/50 rounded-full flex items-center justify-center mx-auto mb-3">

@@ -64,25 +64,28 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
     return (
       <div className="space-y-6 animate-in fade-in">
         {/* Barra de Navegação do Bloco */}
-        <div className="flex items-center justify-between gap-4 bg-purple-950/20 border border-purple-900/40 p-4 rounded-xl">
-          <div className="flex items-center gap-3 flex-wrap">
+        <div className="z-card flex items-center justify-between gap-4 p-4">
+          <div className="flex items-center gap-3.5 flex-wrap">
             <button
               type="button"
               onClick={() => onSelectGroup(null)}
-              className="px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-lg border border-zinc-700 text-xs font-bold uppercase flex items-center gap-2 transition-all shadow cursor-pointer"
+              className="z-btn-secondary !min-h-[36px] !px-3.5 text-xs uppercase tracking-wider"
             >
-              <ArrowLeft size={14} /> Voltar aos Blocos
+              <ArrowLeft size={14} />
+              <span>Voltar aos Blocos</span>
             </button>
-            <div className="border-l border-zinc-800 pl-3">
-              <div className="flex items-center gap-2">
-                <span className="text-purple-400 font-black text-[10px] uppercase tracking-wider flex items-center gap-1">
-                  <Layers size={11} /> Bloco de Disciplinas
+            <div className="border-l border-white/[0.08] pl-3.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="z-kicker !text-[#A1A1AA] inline-flex items-center gap-1.5">
+                  <Layers size={11} className="text-[#A1A1AA]" />
+                  <span>Bloco de Disciplinas</span>
                 </span>
-                <span className="bg-purple-900/60 text-purple-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-purple-700/50">
-                  {currentGroupModules.length} {currentGroupModules.length === 1 ? 'módulo' : 'módulos'}
+                <span className="z-num bg-black/65 backdrop-blur-md border border-white/15 text-zinc-200 text-[10px] font-medium tracking-wider px-2 py-0.5 rounded-md">
+                  {currentGroupModules.length}{' '}
+                  {currentGroupModules.length === 1 ? 'módulo' : 'módulos'}
                 </span>
               </div>
-              <h3 className="text-white font-black text-lg uppercase drop-shadow-sm">
+              <h3 className="text-[#F4F4F5] font-bold text-base md:text-lg tracking-[-0.02em] uppercase mt-0.5">
                 {activeGroup?.title || 'Bloco Selecionado'}
               </h3>
             </div>
@@ -91,11 +94,11 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
 
         {/* Cards dos Módulos do Bloco */}
         {currentGroupModules.length === 0 ? (
-          <div className="text-zinc-500 italic px-1 text-sm border-l-2 border-purple-900 pl-4 py-4 bg-purple-950/10 rounded-r-xl">
+          <div className="z-card px-5 py-6 text-[#A1A1AA] text-sm">
             Nenhum módulo disponível neste bloco no momento.
           </div>
         ) : (
-          <div className="flex gap-4 md:gap-6 overflow-x-auto pb-8 scrollbar-thin scrollbar-thumb-purple-900 scrollbar-track-transparent px-1">
+          <div className="z-scrollbar flex items-stretch gap-4 md:gap-5 overflow-x-auto pt-1.5 pb-6 px-0.5">
             {currentGroupModules.map((module) => (
               <StudentModuleCard
                 key={module.id}
@@ -118,7 +121,7 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
 
   if (!hasSections && !hasGroups && !hasRootModules) {
     return (
-      <div className="p-8 text-center bg-zinc-900/50 rounded-xl border border-zinc-800 text-zinc-500">
+      <div className="z-card p-8 text-center text-[#71717A] text-sm">
         {emptyMessage}
       </div>
     );
@@ -146,14 +149,14 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
 
     if (rowItems.length === 0) {
       return (
-        <div className="py-4 text-zinc-600 italic text-xs pl-2">
+        <div className="py-4 text-[#71717A] italic text-xs pl-1">
           Nenhum conteúdo cadastrado nesta sessão.
         </div>
       );
     }
 
     return (
-      <div className="flex gap-4 md:gap-6 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent px-1">
+      <div className="z-scrollbar flex items-stretch gap-4 md:gap-5 overflow-x-auto pt-1.5 pb-4 px-0.5">
         {rowItems.map((item) => {
           if (item.type === 'group') {
             return (
@@ -198,7 +201,7 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
     ].sort((a, b) => a.order - b.order);
 
     return (
-      <div className="flex gap-4 md:gap-6 overflow-x-auto pb-8 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent px-1">
+      <div className="z-scrollbar flex items-stretch gap-4 md:gap-5 overflow-x-auto pt-1.5 pb-8 px-0.5">
         {allRootItems.map((item) => {
           if (item.type === 'group') {
             return (
@@ -230,7 +233,7 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
   const hasUnassigned = unassignedGroups.length > 0 || unassignedModules.length > 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {sections.map((section) => {
         const isCollapsed = !!collapsedSections[section.id];
         const sectionGroups = moduleGroups.filter((g) => g.sectionId === section.id);
@@ -238,27 +241,24 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
         const totalItems = sectionGroups.length + sectionModules.length;
 
         return (
-          <div
-            key={section.id}
-            className="bg-zinc-950/40 border border-zinc-800/80 rounded-2xl p-4 md:p-5 transition-all"
-          >
+          <div key={section.id} className="z-card p-4 md:p-5 transition-colors">
             <button
               type="button"
               onClick={() => toggleSectionCollapse(section.id)}
-              className="w-full flex items-center justify-between text-left group hover:opacity-90 transition-all cursor-pointer"
+              className="w-full flex items-center justify-between text-left group cursor-pointer"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 group-hover:text-white transition-colors">
-                  {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-[#12141A] border border-white/10 flex items-center justify-center text-[#A1A1AA] group-hover:text-[#F4F4F5] group-hover:border-white/20 transition-colors shrink-0">
+                  {isCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                 </div>
-                <h3 className="text-white font-black text-sm md:text-base uppercase tracking-wider flex items-center gap-2">
+                <h3 className="text-[#F4F4F5] font-bold text-sm md:text-[15px] uppercase tracking-[-0.01em] truncate">
                   {section.title}
                 </h3>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-800">
+                <span className="z-num text-[10px] font-medium px-2 py-0.5 rounded-md bg-white/[0.04] text-[#A1A1AA] border border-white/[0.08] shrink-0">
                   {totalItems} {totalItems === 1 ? 'item' : 'itens'}
                 </span>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 group-hover:text-zinc-300 transition-colors">
+              <span className="z-kicker group-hover:!text-[#F4F4F5] transition-colors shrink-0 ml-3">
                 {isCollapsed ? 'Expandir' : 'Recolher'}
               </span>
             </button>
@@ -270,7 +270,7 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.2 }}
-                  className="overflow-hidden mt-4 pt-4 border-t border-zinc-800/60"
+                  className="overflow-hidden mt-4 pt-4 border-t border-white/[0.08]"
                 >
                   {renderUnifiedRow(section.id)}
                 </motion.div>
@@ -281,25 +281,29 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
       })}
 
       {hasUnassigned && (
-        <div className="bg-zinc-950/40 border border-zinc-800/80 rounded-2xl p-4 md:p-5 transition-all">
+        <div className="z-card p-4 md:p-5 transition-colors">
           <button
             type="button"
             onClick={() => toggleSectionCollapse('unassigned')}
-            className="w-full flex items-center justify-between text-left group hover:opacity-90 transition-all cursor-pointer"
+            className="w-full flex items-center justify-between text-left group cursor-pointer"
           >
-            <div className="flex items-center gap-3">
-              <div className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 group-hover:text-white transition-colors">
-                {collapsedSections['unassigned'] ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-[#12141A] border border-white/10 flex items-center justify-center text-[#A1A1AA] group-hover:text-[#F4F4F5] group-hover:border-white/20 transition-colors shrink-0">
+                {collapsedSections['unassigned'] ? (
+                  <ChevronRight size={15} />
+                ) : (
+                  <ChevronDown size={15} />
+                )}
               </div>
-              <h3 className="text-white font-black text-sm md:text-base uppercase tracking-wider flex items-center gap-2">
+              <h3 className="text-[#F4F4F5] font-bold text-sm md:text-[15px] uppercase tracking-[-0.01em] truncate">
                 Disciplinas Gerais / Outros Módulos
               </h3>
-              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-800">
+              <span className="z-num text-[10px] font-medium px-2 py-0.5 rounded-md bg-white/[0.04] text-[#A1A1AA] border border-white/[0.08] shrink-0">
                 {unassignedGroups.length + unassignedModules.length}{' '}
                 {unassignedGroups.length + unassignedModules.length === 1 ? 'item' : 'itens'}
               </span>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 group-hover:text-zinc-300 transition-colors">
+            <span className="z-kicker group-hover:!text-[#F4F4F5] transition-colors shrink-0 ml-3">
               {collapsedSections['unassigned'] ? 'Expandir' : 'Recolher'}
             </span>
           </button>
@@ -311,7 +315,7 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="overflow-hidden mt-4 pt-4 border-t border-zinc-800/60"
+                className="overflow-hidden mt-4 pt-4 border-t border-white/[0.08]"
               >
                 {renderUnifiedRow(null)}
               </motion.div>

@@ -6,6 +6,7 @@ import { ClassIdentityForm } from './forms/ClassIdentityForm';
 import { ClassStructureForm } from './forms/ClassStructureForm';
 import { ClassScheduleForm } from './forms/ClassScheduleForm';
 import { ClassroomSelectionForm } from './forms/ClassroomSelectionForm';
+import { normalizeNexusProjectIds } from '../../../../services/nexusService';
 import { toast } from 'react-hot-toast';
 
 interface ClassFormModalProps {
@@ -46,6 +47,9 @@ const INITIAL_DATA: Partial<Class> = {
   autentiqueFolderName: null,
   autentiqueAccessDays: 60,
   autentiqueIgnoreEmails: [],
+  acesso_nexus: false,
+  nexus_projetos_ids: [],
+  turma_simulados_nexus_id: null,
 };
 
 const STEPS = [
@@ -76,6 +80,9 @@ export const ClassFormModal: React.FC<ClassFormModalProps> = ({ isOpen, onClose,
             Number(classToEdit.autentiqueAccessDays) > 0
               ? Number(classToEdit.autentiqueAccessDays)
               : 60,
+          acesso_nexus: Boolean(classToEdit.acesso_nexus),
+          nexus_projetos_ids: normalizeNexusProjectIds(classToEdit.nexus_projetos_ids),
+          turma_simulados_nexus_id: classToEdit.turma_simulados_nexus_id || null,
         });
         // Calculate break count if needed, though it's not stored directly in Class interface as a count, 
         // but derived from logic. For now, we default to 1 if hasBreak is true.
@@ -175,10 +182,21 @@ export const ClassFormModal: React.FC<ClassFormModalProps> = ({ isOpen, onClose,
 
     try {
       setLoading(true);
+      const normalizedFormData: Partial<Class> = {
+        ...formData,
+        acesso_nexus: Boolean(formData.acesso_nexus),
+        nexus_projetos_ids: formData.acesso_nexus
+          ? normalizeNexusProjectIds(formData.nexus_projetos_ids)
+          : [],
+        turma_simulados_nexus_id:
+          formData.acesso_nexus && formData.turma_simulados_nexus_id
+            ? formData.turma_simulados_nexus_id
+            : null,
+      };
       if (classToEdit && classToEdit.id) {
-        await classService.updateClass(classToEdit.id, formData, bannerDesktopFile, bannerMobileFile, bannerTabletFile);
+        await classService.updateClass(classToEdit.id, normalizedFormData, bannerDesktopFile, bannerMobileFile, bannerTabletFile);
       } else {
-        await classService.createClass(formData as Omit<Class, 'id'>, bannerDesktopFile, bannerMobileFile, bannerTabletFile);
+        await classService.createClass(normalizedFormData as Omit<Class, 'id'>, bannerDesktopFile, bannerMobileFile, bannerTabletFile);
       }
       onSuccess();
       onClose();

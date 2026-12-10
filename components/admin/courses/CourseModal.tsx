@@ -11,6 +11,8 @@ import { Teacher } from '../../../types/teacher';
 import { Class } from '../../../types/class';
 import { normalizeCoursePresentialSharedTabs } from '../../../utils/courseNavigation';
 import { CourseNavigationFields } from './CourseNavigationFields';
+import { NexusIntegrationFields } from '../nexus/NexusIntegrationFields';
+import { normalizeNexusProjectIds } from '../../../services/nexusService';
 
 interface CourseModalProps {
   isOpen: boolean;
@@ -41,7 +43,10 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
     linkedPresentialSharedTabs: normalizeCoursePresentialSharedTabs(null),
     published: true,
     draftWhitelist: [],
-    excludeFromFreePass: false
+    excludeFromFreePass: false,
+    acesso_nexus: false,
+    nexus_projetos_ids: [],
+    turma_simulados_nexus_id: null
   });
   
   const [categories, setCategories] = useState<Category[]>([]);
@@ -132,7 +137,10 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
         draftWhitelist: initialData.draftWhitelist || [],
         excludeFromFreePass: !!initialData.excludeFromFreePass,
         isBlocked: !!initialData.isBlocked,
-        unlockDate: initialData.unlockDate || ''
+        unlockDate: initialData.unlockDate || '',
+        acesso_nexus: Boolean(initialData.acesso_nexus),
+        nexus_projetos_ids: normalizeNexusProjectIds(initialData.nexus_projetos_ids),
+        turma_simulados_nexus_id: initialData.turma_simulados_nexus_id || null
       });
       setPreviewUrl(initialData.coverUrl); // Mostra a capa atual
       setBannerDesktopPreview(initialData.bannerUrlDesktop || '');
@@ -162,7 +170,10 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
           draftWhitelist: [],
           excludeFromFreePass: false,
           isBlocked: false,
-          unlockDate: ''
+          unlockDate: '',
+          acesso_nexus: false,
+          nexus_projetos_ids: [],
+          turma_simulados_nexus_id: null
       });
       setPreviewUrl('');
       setSelectedFile(null);
@@ -245,7 +256,15 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
       // Passa os arquivos de banner para o componente pai (AdminCoursesTab -> courseService)
       await onSave({
         ...finalData,
-        coverUrl: finalCoverUrl
+        coverUrl: finalCoverUrl,
+        acesso_nexus: Boolean(finalData.acesso_nexus),
+        nexus_projetos_ids: finalData.acesso_nexus
+          ? normalizeNexusProjectIds(finalData.nexus_projetos_ids)
+          : [],
+        turma_simulados_nexus_id:
+          finalData.acesso_nexus && finalData.turma_simulados_nexus_id
+            ? finalData.turma_simulados_nexus_id
+            : null
       }, bannerDesktopFile || undefined, bannerMobileFile || undefined);
       
       onClose();
@@ -526,6 +545,19 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
             availablePresentialClasses={availablePresentialClasses}
             availablePresentialModules={availableSubjects}
             loadingPresentialModules={loadingSubjects}
+          />
+
+          {/* INTEGRAÇÃO ASSISTENTE NEXUS */}
+          <NexusIntegrationFields
+            acessoNexus={formData.acesso_nexus}
+            nexusProjetosIds={formData.nexus_projetos_ids}
+            turmaSimuladosNexusId={formData.turma_simulados_nexus_id}
+            onChange={(nexusUpdates) =>
+              setFormData((prev) => ({
+                ...prev,
+                ...nexusUpdates,
+              }))
+            }
           />
 
           {/* SEGURANÇA E FREE PASS */}

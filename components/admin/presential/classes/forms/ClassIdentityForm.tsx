@@ -7,6 +7,7 @@ import { classService } from '../../../../../services/classService';
 import { courseService } from '../../../../../services/courseService';
 import { OnlineCourse } from '../../../../../types/course';
 import { AutentiqueIntegrationFields } from './AutentiqueIntegrationFields';
+import { NexusIntegrationFields } from '../../../nexus/NexusIntegrationFields';
 
 interface ClassIdentityFormProps {
   data: Partial<Class>;
@@ -904,6 +905,17 @@ export const ClassIdentityForm: React.FC<ClassIdentityFormProps> = ({
 
         {/* Automação de Contratos (Autentique) */}
         <AutentiqueIntegrationFields data={data} onChange={onChange} />
+
+        {/* Integração Assistente NEXUS */}
+        <div className="col-span-2">
+          <NexusIntegrationFields
+            acessoNexus={data.acesso_nexus}
+            nexusProjetosIds={data.nexus_projetos_ids}
+            turmaSimuladosNexusId={data.turma_simulados_nexus_id}
+            simulatedClasses={simulatedClasses}
+            onChange={(nexusUpdates) => onChange(nexusUpdates)}
+          />
+        </div>
 
         {/* SEGURANÇA E FREE PASS */}
         <div className="col-span-2 bg-[#1a1d24] p-4 rounded-xl border border-zinc-800 space-y-4">

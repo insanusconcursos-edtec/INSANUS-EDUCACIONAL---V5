@@ -5,6 +5,7 @@ import StudentNavbar from './Student/StudentNavbar';
 import PlanUpdateManager from '../student/PlanUpdateManager';
 import { SupportFloatingButton } from '../student/support/SupportFloatingButton';
 import { ChatNotificationToast } from '../student/chat/ChatNotificationToast';
+import { ChristmasSnowOverlay } from '../common/ChristmasSnowOverlay';
 import { useAuth } from '../../contexts/AuthContext';
 import { useStudyContext } from '../../contexts/StudyContext';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -108,6 +109,7 @@ const StudentLayout: React.FC = () => {
 
       {/* Top Header Strip */}
       {!isLiveRoom && <StudentHeader />}
+      {!isLiveRoom && <ChristmasSnowOverlay />}
 
       {/* Navigation & Timers Strip - Hide in Course Area */}
       {!isCourseArea && <StudentNavbar />}

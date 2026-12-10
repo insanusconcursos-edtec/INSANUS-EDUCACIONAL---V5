@@ -88,6 +88,10 @@ export interface Class {
   autentiqueLastXRay?: AutentiqueFolderXRay | null;
   // Organização de Disciplinas em Grupos (Ex.: Conhecimentos Básicos, Específicos)
   subjectGroups?: SubjectGroup[];
+  // Integração Assistente NEXUS
+  acesso_nexus?: boolean;
+  nexus_projetos_ids?: number[];
+  turma_simulados_nexus_id?: string | null;
 }
 
 

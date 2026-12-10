@@ -24,6 +24,11 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { StudentCourseEdital } from '../../../components/student/courses/edital/StudentCourseEdital';
 import { CourseReviewDashboard } from '../../../components/student/courses/reviews/CourseReviewDashboard';
 import { toLocalISODate } from '../../../utils/dateUtils';
+import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  NexusTriggerButton,
+  NexusFullscreenOverlay
+} from '../../../components/student/nexus/NexusFullscreenOverlay';
 
 const computePendingDailyItemsCount = (
   events: ClassScheduleEvent[],
@@ -55,9 +60,10 @@ export const StudentPresentialDetails: React.FC = () => {
   const { currentUser } = useAuth();
   const [currentClass, setCurrentClass] = useState<Class | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'TEACHING' | 'DAILY_GOALS' | 'SCHEDULE' | 'PLANNING' | 'LIVE' | 'SIMULADOS' | 
+    'TEACHING' | 'DAILY_GOALS' | 'SCHEDULE' | 'PLANNING' | 'LIVE' | 'SIMULADOS' |
     'LINKED_COURSE' | 'LINKED_COURSE_MODULES' | 'LINKED_COURSE_EDITAL' | 'LINKED_COURSE_LIVE'
   >('TEACHING');
+  const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [classLiveEvents, setClassLiveEvents] = useState<LiveEvent[]>([]);
   const [focusTopicId, setFocusTopicId] = useState<string | null>(null);
@@ -267,6 +273,8 @@ export const StudentPresentialDetails: React.FC = () => {
             let currentLinkedCourseTabLabel = data.linkedCourseTabLabel;
             let currentLinkedCourseSharedTabs = data.linkedCourseSharedTabs;
             let currentIsGuidedStudyEnabled = data.isGuidedStudyEnabled;
+            let currentAcessoNexus = data.acesso_nexus;
+            let currentNexusProjetosIds = data.nexus_projetos_ids;
 
             // Inheritance Logic: Fallback to master class if child is empty
             if (data.masterClassId) {
@@ -277,6 +285,7 @@ export const StudentPresentialDetails: React.FC = () => {
               const needsGuidedMetas = guidedMetasData.length === 0;
               const needsSimulated = !currentLinkedSimulatedId;
               const needsLinkedCourse = !currentLinkedCourseId;
+              const needsNexus = currentAcessoNexus === undefined;
 
               if (
                 needsModules ||
@@ -285,7 +294,8 @@ export const StudentPresentialDetails: React.FC = () => {
                 needsLiveEvents ||
                 needsGuidedMetas ||
                 needsSimulated ||
-                needsLinkedCourse
+                needsLinkedCourse ||
+                needsNexus
               ) {
                 const masterData = await classService.getClassById(data.masterClassId);
                 if (masterData) {
@@ -334,6 +344,12 @@ export const StudentPresentialDetails: React.FC = () => {
                     currentLinkedCourseTabLabel = masterData.linkedCourseTabLabel;
                     currentLinkedCourseSharedTabs = masterData.linkedCourseSharedTabs;
                   }
+
+                  // Assistente NEXUS inheritance (only when not explicitly configured on child class)
+                  if (needsNexus && masterData.acesso_nexus === true) {
+                    currentAcessoNexus = masterData.acesso_nexus;
+                    currentNexusProjetosIds = masterData.nexus_projetos_ids;
+                  }
                 }
               }
             }
@@ -345,7 +361,9 @@ export const StudentPresentialDetails: React.FC = () => {
               linkedSimulatedId: currentLinkedSimulatedId,
               linkedCourseId: currentLinkedCourseId,
               linkedCourseTabLabel: currentLinkedCourseTabLabel,
-              linkedCourseSharedTabs: currentLinkedCourseSharedTabs
+              linkedCourseSharedTabs: currentLinkedCourseSharedTabs,
+              acesso_nexus: currentAcessoNexus,
+              nexus_projetos_ids: currentNexusProjetosIds
             };
 
             setCurrentClass(updatedClass);
@@ -590,36 +608,42 @@ export const StudentPresentialDetails: React.FC = () => {
       <div className="sticky top-0 z-20 bg-black/95 backdrop-blur-md border-b border-zinc-800 shadow-md">
         <div className="max-w-7xl mx-auto px-4">
           {/* Desktop Tabs Navigation */}
-          <div className="hidden md:flex items-center space-x-6 overflow-x-auto no-scrollbar py-2">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => handleSwitchTab(tab.id)}
-                className={`flex items-center space-x-2 px-4 py-3 text-base font-medium transition-colors whitespace-nowrap border-b-2 ${
-                  activeTab === tab.id 
-                    ? 'border-red-600 text-red-600' 
-                    : 'border-transparent text-zinc-400 hover:text-white hover:border-zinc-700'
-                }`}
-              >
-                <tab.icon size={18} />
-                <span>{tab.label}</span>
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span
-                    className={`ml-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums leading-none border ${
-                      activeTab === tab.id
-                        ? 'bg-red-600 text-white border-red-500'
-                        : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+          <div className="hidden md:flex items-center justify-between gap-4 py-2">
+            <div className="flex items-center space-x-6 overflow-x-auto no-scrollbar min-w-0">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSwitchTab(tab.id)}
+                  className={`flex items-center space-x-2 px-4 py-3 text-base font-medium transition-colors whitespace-nowrap border-b-2 ${
+                    activeTab === tab.id 
+                      ? 'border-red-600 text-red-600' 
+                      : 'border-transparent text-zinc-400 hover:text-white hover:border-zinc-700'
+                  }`}
+                >
+                  <tab.icon size={18} />
+                  <span>{tab.label}</span>
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span
+                      className={`ml-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums leading-none border ${
+                        activeTab === tab.id
+                          ? 'bg-red-600 text-white border-red-500'
+                          : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {hasNexusIntegration(currentClass) && (
+              <NexusTriggerButton onClick={() => setIsNexusOverlayOpen(true)} />
+            )}
           </div>
 
           {/* Mobile Select Navigation */}
-          <div className="md:hidden flex justify-center py-3">
+          <div className="md:hidden flex flex-col items-center gap-2.5 py-3">
             {tabs.length > 0 && (
               <div className="relative w-full max-w-[300px]">
                 <div className="absolute left-3 top-1/2 -translate-y-1/2 text-red-600 pointer-events-none">
@@ -640,6 +664,13 @@ export const StudentPresentialDetails: React.FC = () => {
                   <ChevronDown size={16} />
                 </div>
               </div>
+            )}
+
+            {hasNexusIntegration(currentClass) && (
+              <NexusTriggerButton
+                onClick={() => setIsNexusOverlayOpen(true)}
+                className="w-full max-w-[300px]"
+              />
             )}
           </div>
         </div>
@@ -939,7 +970,16 @@ export const StudentPresentialDetails: React.FC = () => {
         )}
       </div>
 
-
+      {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS (PRESERVADO EM MEMÓRIA APÓS 1ª ABERTURA) */}
+      {hasNexusIntegration(currentClass) && (
+        <NexusFullscreenOverlay
+          isOpen={isNexusOverlayOpen}
+          onClose={() => setIsNexusOverlayOpen(false)}
+          resourceTitle={currentClass.name}
+          projectIds={normalizeNexusProjectIds(currentClass.nexus_projetos_ids)}
+          minimizeLabel="Minimizar / Voltar ao Curso"
+        />
+      )}
     </div>
   );
 };

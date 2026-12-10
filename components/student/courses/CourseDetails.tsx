@@ -61,6 +61,11 @@ import {
   getCoursePresentialTabLabel,
   computeCoursePresentialPendingDailyCount
 } from '../../../utils/courseNavigation';
+import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  NexusTriggerButton,
+  NexusFullscreenOverlay
+} from '../nexus/NexusFullscreenOverlay';
 import toast from 'react-hot-toast';
 
 interface CourseDetailsProps {
@@ -83,6 +88,7 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
 
   // Aba ativa do aluno (nativas + abas compartilhadas da turma presencial)
   const [activeTab, setActiveTab] = useState<CourseStudentTabId>('MODULES');
+  const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
   const [courseAnnouncements, setCourseAnnouncements] = useState<Announcement[]>([]);
   const [activePopUpAnnouncement, setActivePopUpAnnouncement] = useState<Announcement | null>(null);
   const [focusTopicId, setFocusTopicId] = useState<string | null>(null);
@@ -830,14 +836,16 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
   }
 
   return (
-    <div className="flex flex-col w-full animate-in fade-in pb-20 min-h-full">
-      {/* HERO BANNER RESPONSIVO */}
-      <div className="relative w-full mb-6 bg-zinc-900">
+    <div className="flex flex-col w-full animate-in fade-in pb-20 min-h-full bg-[#050507] text-[#F4F4F5]">
+      {/* HERO BANNER CINEMATOGRÁFICO */}
+      <div className="relative w-full mb-4 bg-[#050507] overflow-hidden">
         <button
+          type="button"
           onClick={onBack}
-          className="absolute top-4 left-4 z-10 p-2 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors backdrop-blur-sm"
+          aria-label="Voltar aos cursos"
+          className="absolute top-4 left-4 z-10 w-10 h-10 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-md border border-white/15 hover:bg-black/80 hover:border-white/25 text-[#F4F4F5] transition-all duration-200"
         >
-          <ArrowLeft size={24} />
+          <ArrowLeft size={18} strokeWidth={2} />
         </button>
 
         <picture>
@@ -848,25 +856,26 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
           <img
             src={effectiveCourse.bannerUrlMobile || effectiveCourse.coverUrl}
             alt={`Banner do curso ${effectiveCourse.title}`}
-            className={`w-full h-48 md:h-[400px] object-cover border-b border-[var(--plan-theme)]/30 shadow-lg transition-all duration-700 ${
+            className={`w-full h-52 md:h-[420px] object-cover transition-all duration-700 ${
               isMaintenance ? 'grayscale opacity-50 contrast-125' : ''
             }`}
             referrerPolicy="no-referrer"
           />
         </picture>
 
-        <div className="absolute bottom-0 left-0 w-full bg-gradient-to-t from-black to-transparent h-24 md:h-32 pointer-events-none" />
+        <div className="z-hero-fade absolute inset-x-0 bottom-0 h-36 md:h-56 pointer-events-none" />
       </div>
 
       <div className="w-full px-6 md:px-8">
-        {/* BARRA DE AÇÕES E PROGRESSO */}
+        {/* BARRA DE AÇÕES E METADADOS */}
         {(isModulesTabVisible ||
           Boolean(effectiveCourse.welcomeVideoUrl) ||
           (effectiveCourse.contestStatus && effectiveCourse.contestStatus !== 'SEM_PREVISAO')) && (
           <div className="mb-8">
-            <div className="flex flex-col md:flex-row md:items-center gap-4">
+            <div className="flex flex-col md:flex-row md:items-center gap-3.5">
               {isModulesTabVisible && (
                 <button
+                  type="button"
                   onClick={() => {
                     if (isMaintenance) {
                       toast.error(
@@ -877,54 +886,59 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                     }
                     handleContinue();
                   }}
-                  className={`flex items-center justify-center gap-2 px-8 py-3 rounded-lg font-black text-sm uppercase transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] shrink-0 ${
+                  className={
                     isMaintenance
-                      ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed opacity-50'
-                      : 'bg-white hover:bg-gray-200 text-black hover:scale-105'
-                  }`}
+                      ? 'z-btn-secondary opacity-50 cursor-not-allowed !min-h-[42px] !px-6 uppercase tracking-wider shrink-0'
+                      : 'z-btn-hero !min-h-[42px] !px-6 uppercase tracking-wider shrink-0'
+                  }
                 >
-                  <PlayCircle size={20} fill="currentColor" />
-                  {progress > 0 ? 'CONTINUAR ESTUDOS' : 'INICIAR CURSO'}
+                  <PlayCircle size={17} strokeWidth={2.2} />
+                  <span>{progress > 0 ? 'CONTINUAR ESTUDOS' : 'INICIAR CURSO'}</span>
                 </button>
               )}
 
               {effectiveCourse.welcomeVideoUrl && (
                 <button
+                  type="button"
                   onClick={() => setIsWelcomeModalOpen(true)}
-                  className="flex items-center justify-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-white px-8 py-3 rounded-lg font-black text-sm uppercase transition-transform hover:scale-105 border border-zinc-700 shrink-0"
+                  className="z-btn-secondary !min-h-[42px] !px-5 uppercase tracking-wider shrink-0"
                 >
-                  <PlaySquare size={20} className="text-[var(--plan-theme)]" />
-                  {effectiveCourse.welcomeButtonTitle || 'BOAS VINDAS'}
+                  <PlaySquare size={16} className="text-[#DC2626]" />
+                  <span>{effectiveCourse.welcomeButtonTitle || 'BOAS VINDAS'}</span>
                 </button>
               )}
 
-              <div className="flex items-center gap-4 flex-wrap w-full md:w-auto">
+              <div className="flex items-center gap-3 flex-wrap w-full md:w-auto flex-1">
                 {effectiveCourse.contestStatus &&
                   effectiveCourse.contestStatus !== 'SEM_PREVISAO' && (
-                    <div className="flex items-center gap-2 px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-lg text-white font-bold text-xs uppercase shrink-0">
-                      <CheckCircle2 size={16} className="text-green-500" />
-                      <span className="text-gray-300">
+                    <div className="z-surface !bg-[#0C0D10] flex items-center gap-2.5 px-4 h-[42px] border border-white/[0.08] rounded-[10px] text-xs shrink-0">
+                      <CheckCircle2 size={15} className="text-[#10B981] shrink-0" />
+                      <span className="text-[#A1A1AA] font-medium tracking-wide uppercase text-[11px]">
                         {CONTEST_STATUS_LABELS[effectiveCourse.contestStatus]}
                         {effectiveCourse.contestStatus === 'BANCA_CONTRATADA' &&
                           effectiveCourse.examBoard && (
-                            <span className="text-white ml-1">: {effectiveCourse.examBoard}</span>
+                            <span className="text-[#F4F4F5] font-semibold ml-1">
+                              : {effectiveCourse.examBoard}
+                            </span>
                           )}
                       </span>
                     </div>
                   )}
 
                 {isModulesTabVisible && (
-                  <div className="flex-1 min-w-[200px] max-w-md flex items-center gap-4 bg-zinc-900 border border-zinc-800 rounded-lg p-3 px-4">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase hidden sm:block">
+                  <div className="z-surface !bg-[#0C0D10] flex-1 min-w-[220px] max-w-md flex items-center gap-3.5 border border-white/[0.08] rounded-[10px] px-4 h-[42px]">
+                    <span className="z-kicker hidden sm:block shrink-0">
                       Progresso
                     </span>
-                    <div className="flex-1 bg-black rounded-full h-1.5 overflow-hidden">
+                    <div className="flex-1 bg-white/[0.08] rounded-full h-[3px] overflow-hidden">
                       <div
-                        className="bg-[var(--plan-theme)] h-full rounded-full transition-all duration-1000 ease-out"
+                        className="bg-[#DC2626] h-full rounded-full transition-all duration-700 ease-out"
                         style={{ width: `${progress}%` }}
                       />
                     </div>
-                    <span className="text-sm font-black text-white">{progress}%</span>
+                    <span className="z-num text-xs font-bold text-[#F4F4F5] shrink-0">
+                      {progress}%
+                    </span>
                   </div>
                 )}
               </div>
@@ -939,51 +953,63 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
           </div>
         )}
 
-        {/* SISTEMA DE ABAS DINÂMICO (NATIVAS + TURMA PRESENCIAL COMPARTILHADA) */}
-        <div className="flex items-center gap-6 md:gap-8 border-b border-gray-800 mb-8 overflow-x-auto scrollbar-none whitespace-nowrap px-1">
-          {availableTabs.map((tab) => {
-            const IconComp = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleSelectCourseTab(tab.id)}
-                className={`flex items-center gap-2 pb-4 px-1 border-b-2 font-black text-[10px] md:text-xs uppercase tracking-widest transition-all shrink-0 ${
-                  isActive
-                    ? 'border-[var(--plan-theme)] text-white'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                <IconComp
-                  size={16}
-                  className={`md:w-[18px] md:h-[18px] ${
-                    isActive ? 'text-[var(--plan-theme)]' : ''
+        {/* SISTEMA DE ABAS DINÂMICO (NATIVAS + TURMA PRESENCIAL COMPARTILHADA) + BOTÃO ASSISTENTE NEXUS */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.08] mb-8">
+          <div className="flex items-center gap-6 md:gap-7 overflow-x-auto scrollbar-none whitespace-nowrap px-0.5">
+            {availableTabs.map((tab) => {
+              const IconComp = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectCourseTab(tab.id)}
+                  className={`flex items-center gap-2 pb-3.5 px-0.5 border-b-2 font-semibold text-xs md:text-[13px] tracking-wide uppercase transition-colors duration-200 shrink-0 ${
+                    isActive
+                      ? 'border-[#DC2626] text-[#F4F4F5]'
+                      : 'border-transparent text-[#A1A1AA] hover:text-[#F4F4F5] hover:border-white/20'
                   }`}
-                />
-                <span>{tab.label}</span>
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span
-                    className={`text-[9px] font-black px-1.5 py-0.5 rounded-full tabular-nums ${
-                      tab.badgeTone === 'red'
-                        ? 'bg-red-600 text-white animate-pulse'
-                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
+                >
+                  <IconComp
+                    size={15}
+                    className={`shrink-0 transition-colors duration-200 ${
+                      isActive ? 'text-[#DC2626]' : 'text-[#71717A]'
                     }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                  />
+                  <span>{tab.label}</span>
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span
+                      className={`z-num text-[10px] font-bold px-1.5 py-0.5 rounded-md border leading-none ${
+                        tab.badgeTone === 'red'
+                          ? 'bg-[#DC2626]/20 text-red-300 border-[#DC2626]/40'
+                          : 'bg-[#F59E0B]/15 text-amber-300 border-[#F59E0B]/35'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {hasNexusIntegration(effectiveCourse) && (
+            <div className="pb-2.5 shrink-0">
+              <NexusTriggerButton onClick={() => setIsNexusOverlayOpen(true)} />
+            </div>
+          )}
         </div>
 
         {/* CONTEÚDO CONDICIONAL DA ABA ATIVA */}
         <div>
           {activeTab === 'MODULES' ? (
             loading ? (
-              <div className="flex gap-4 overflow-hidden">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="w-60 h-[300px] bg-zinc-900 rounded-lg animate-pulse" />
+              <div className="flex gap-4 md:gap-6 overflow-hidden pt-1.5">
+                {[1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="w-44 sm:w-48 md:w-56 lg:w-60 shrink-0 aspect-[474/1000] bg-[#0C0D10] border border-white/[0.08] rounded-xl animate-pulse"
+                  />
                 ))}
               </div>
             ) : (
@@ -1185,6 +1211,17 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
           )}
         </div>
       </div>
+
+      {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS (PRESERVADO EM MEMÓRIA APÓS 1ª ABERTURA) */}
+      {hasNexusIntegration(effectiveCourse) && (
+        <NexusFullscreenOverlay
+          isOpen={isNexusOverlayOpen}
+          onClose={() => setIsNexusOverlayOpen(false)}
+          resourceTitle={effectiveCourse.title}
+          projectIds={normalizeNexusProjectIds(effectiveCourse.nexus_projetos_ids)}
+          minimizeLabel="Minimizar / Voltar ao Curso"
+        />
+      )}
 
       {/* MODAL DE VÍDEO DE BOAS-VINDAS */}
       {effectiveCourse.welcomeVideoUrl && (

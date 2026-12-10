@@ -1,0 +1,416 @@
+/* ============================================================================
+   ZHEUS DESIGN SYSTEM // PORTAL INSANUS EDUCACIONAL
+   Mundo Visual: noturno-neutro (Cinema escuro de precisão)
+   ============================================================================ */
+
+:root {
+  /* Curva de luz e superfícies */
+  --z-canvas: #050507;
+  --z-surface-1: #0c0d10;
+  --z-surface-2: #12141a;
+  --z-surface-3: #181b22;
+  --z-surface-hover: #1a1d26;
+
+  /* Bordas hairline */
+  --z-border-1: rgba(255, 255, 255, 0.08);
+  --z-border-2: rgba(255, 255, 255, 0.12);
+  --z-border-3: rgba(255, 255, 255, 0.16);
+  --z-border-hover: rgba(255, 255, 255, 0.22);
+  --z-hairline-top: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  /* Tipografia */
+  --z-text-primary: #f4f4f5;
+  --z-text-secondary: #a1a1aa;
+  --z-text-muted: #71717a;
+  --z-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --z-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Contenção de cor (acento raro) */
+  --z-insanus: #dc2626;
+  --z-insanus-bright: #e11d48;
+  --z-insanus-hover: #ef4444;
+  --z-insanus-deep: #b91c1c;
+  --z-insanus-glow: rgba(220, 38, 38, 0.45);
+
+  --z-nexus: #10b981;
+  --z-nexus-hover: #059669;
+  --z-nexus-glow: rgba(16, 185, 129, 0.45);
+
+  --z-amber: #f59e0b;
+
+  /* Raios, elevações e transições */
+  --z-radius-btn: 10px;
+  --z-radius-card: 14px;
+  --z-radius-modal: 18px;
+  --z-shadow-card: 0 12px 32px -16px rgba(0, 0, 0, 0.75);
+  --z-shadow-glass: 0 20px 50px -20px rgba(0, 0, 0, 0.85);
+  --z-shadow-btn-primary: 0 8px 20px -8px rgba(220, 38, 38, 0.55);
+  --z-ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Foco acessível */
+  --z-focus-ring: rgba(220, 38, 38, 0.75);
+}
+
+/* ============================================================================
+   1. SUPERFÍCIES E CARTÕES DE VIDRO
+   ============================================================================ */
+
+.z-surface {
+  background-color: var(--z-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -15%, rgba(255, 255, 255, 0.035), transparent 65%),
+    radial-gradient(ellipse 60% 45% at 50% 110%, rgba(220, 38, 38, 0.03), transparent 70%);
+  color: var(--z-text-primary);
+}
+
+.z-hero-fade {
+  background: linear-gradient(
+    to top,
+    #050507 0%,
+    rgba(5, 5, 7, 0.72) 35%,
+    transparent 100%
+  );
+}
+
+.z-card {
+  background-color: var(--z-surface-1);
+  border: 1px solid var(--z-border-1);
+  border-radius: var(--z-radius-card);
+  box-shadow: var(--z-hairline-top), var(--z-shadow-card);
+  color: var(--z-text-primary);
+}
+
+.z-card-interactive {
+  background-color: var(--z-surface-1);
+  border: 1px solid var(--z-border-1);
+  border-radius: var(--z-radius-card);
+  box-shadow: var(--z-hairline-top), var(--z-shadow-card);
+  color: var(--z-text-primary);
+  transition:
+    background-color 180ms var(--z-ease-studio),
+    border-color 180ms var(--z-ease-studio),
+    transform 180ms var(--z-ease-studio),
+    box-shadow 180ms var(--z-ease-studio);
+}
+
+.z-card-interactive:hover {
+  background-color: var(--z-surface-3);
+  border-color: var(--z-border-3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 16px 36px -16px rgba(0, 0, 0, 0.85);
+}
+
+.z-glass {
+  background-color: rgba(18, 20, 26, 0.86);
+  border: 1px solid var(--z-border-2);
+  border-radius: var(--z-radius-modal);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    var(--z-shadow-glass);
+  color: var(--z-text-primary);
+}
+
+/* ============================================================================
+   2. ANATOMIA DOS BOTÕES DE ESTÚDIO (5 HIERARQUIAS OFICIAIS)
+   ============================================================================ */
+
+.z-btn-primary,
+.z-btn-hero,
+.z-btn-secondary,
+.z-btn-ghost,
+.z-btn-nexus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 40px;
+  padding: 0 1rem;
+  border-radius: var(--z-radius-btn);
+  font-family: var(--z-font-sans);
+  font-size: 0.8125rem;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform 150ms var(--z-ease-studio),
+    background-color 160ms var(--z-ease-studio),
+    border-color 160ms var(--z-ease-studio),
+    color 160ms var(--z-ease-studio),
+    box-shadow 160ms var(--z-ease-studio),
+    filter 160ms var(--z-ease-studio);
+}
+
+.z-btn-primary:disabled,
+.z-btn-hero:disabled,
+.z-btn-secondary:disabled,
+.z-btn-ghost:disabled,
+.z-btn-nexus:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* 1) Primário Insanus */
+.z-btn-primary {
+  background: linear-gradient(180deg, var(--z-insanus) 0%, var(--z-insanus-deep) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    var(--z-shadow-btn-primary);
+}
+
+.z-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--z-insanus-hover) 0%, var(--z-insanus) 100%);
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 24px -8px rgba(220, 38, 38, 0.65);
+}
+
+.z-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+  filter: brightness(0.96);
+}
+
+/* 2) Branco Alto Contraste (ex: "Iniciar Curso") */
+.z-btn-hero {
+  background-color: #fafafa;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  color: #09090b;
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 20px -10px rgba(255, 255, 255, 0.35);
+}
+
+.z-btn-hero:hover:not(:disabled) {
+  background-color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 12px 26px -10px rgba(255, 255, 255, 0.45);
+}
+
+.z-btn-hero:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 3) Secundário Tático */
+.z-btn-secondary {
+  background-color: var(--z-surface-2);
+  border: 1px solid var(--z-border-2);
+  color: #e4e4e7;
+  box-shadow: var(--z-hairline-top);
+}
+
+.z-btn-secondary:hover:not(:disabled) {
+  background-color: var(--z-surface-hover);
+  border-color: var(--z-border-hover);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.z-btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 4) Fantasma / Toolbar */
+.z-btn-ghost {
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: var(--z-text-secondary);
+}
+
+.z-btn-ghost:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.z-btn-ghost:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* 5) Launcher Nexus */
+.z-btn-nexus {
+  background-color: rgba(18, 20, 26, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--z-insanus-glow);
+  color: var(--z-text-primary);
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 6px 18px -10px rgba(220, 38, 38, 0.45);
+}
+
+.z-btn-nexus:hover:not(:disabled) {
+  background-color: rgba(24, 27, 34, 0.94);
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 10px 24px -10px rgba(220, 38, 38, 0.55);
+}
+
+.z-btn-nexus:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Variante Esmeralda Nexus (opcional) */
+.z-btn-nexus-emerald {
+  border-color: var(--z-nexus-glow);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 6px 18px -10px rgba(16, 185, 129, 0.42);
+}
+
+.z-btn-nexus-emerald:hover:not(:disabled) {
+  border-color: rgba(16, 185, 129, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 10px 24px -10px rgba(16, 185, 129, 0.52);
+}
+
+/* ============================================================================
+   3. TIPOGRAFIA TÉCNICA & NÚMEROS TABULARES
+   ============================================================================ */
+
+.z-kicker {
+  font-family: var(--z-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--z-text-muted);
+}
+
+.z-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ============================================================================
+   4. SCROLLBARS FINAS ESCURAS & FOCO ACESSÍVEL
+   ============================================================================ */
+
+.z-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.z-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.z-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.z-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.z-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Refinamento global discreto das scrollbars escuras (baixa especificidade para preservar players claros e hide-scrollbar) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--z-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Foco acessível (apenas teclado via :focus-visible) */
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex],
+  .z-btn-primary,
+  .z-btn-hero,
+  .z-btn-secondary,
+  .z-btn-ghost,
+  .z-btn-nexus,
+  .z-card-interactive
+):focus-visible {
+  outline: 2px solid var(--z-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+   5. TEMA NATALINO SUTIL (NEVE MINIMALISTA NO TOPO)
+   ============================================================================ */
+
+.z-snow-stage {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 42%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 42%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+@keyframes z-snow-fall {
+  0% {
+    transform: translate3d(0, -14px, 0);
+  }
+  50% {
+    transform: translate3d(var(--z-snow-drift, 12px), 108px, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--z-snow-drift, 12px) * -0.5), 228px, 0);
+  }
+}
+
+.z-snowflake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  will-change: transform;
+  animation-name: z-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .z-snowflake {
+    animation: none;
+    display: none;
+  }
+}
+

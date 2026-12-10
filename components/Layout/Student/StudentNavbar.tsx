@@ -18,6 +18,11 @@ import { guidedStudyService } from '../../../services/guidedStudyService';
 import { liveEventService } from '../../../services/liveEventService';
 import { GuidedStudyProgress } from '../../../types/guidedStudy';
 import { toLocalISODate } from '../../../utils/dateUtils';
+import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  NexusTriggerButton,
+  NexusFullscreenOverlay
+} from '../../student/nexus/NexusFullscreenOverlay';
 
 interface StudentNavItem {
   key: string;
@@ -42,6 +47,7 @@ const StudentNavbar: React.FC = () => {
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [activePlanData, setActivePlanData] = useState<Plan | null>(null);
   const [presentialDailyBadge, setPresentialDailyBadge] = useState<number>(0);
+  const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
 
   const linkedPresentialClassId = activePlanData?.linkedPresentialConfig?.enabled
     ? activePlanData?.linkedPresentialConfig?.classId || null
@@ -425,10 +431,10 @@ const StudentNavbar: React.FC = () => {
         {!isSimulatedContext && !isCoursesContext && (
           <>
             {/* MOBILE DROPDOWN */}
-            <div className="md:hidden w-full">
+            <div className="md:hidden w-full flex items-center gap-2">
               <button 
                 onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                className="flex items-center justify-between w-full bg-[#121214] border border-white/10 rounded-md px-4 py-3.5 text-white font-medium transition-all active:scale-[0.98]"
+                className="flex items-center justify-between flex-1 min-w-0 bg-[#121214] border border-white/10 rounded-md px-4 py-3.5 text-white font-medium transition-all active:scale-[0.98]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={currentItem?.isSpecial ? "text-[var(--plan-theme)]" : "text-zinc-400"}>
@@ -476,6 +482,16 @@ const StudentNavbar: React.FC = () => {
                     );
                   })}
                 </div>
+              )}
+
+              {activePlanData && hasNexusIntegration(activePlanData) && (
+                <NexusTriggerButton
+                  size="sm"
+                  onClick={() => {
+                    setIsDropdownOpen(false);
+                    setIsNexusOverlayOpen(true);
+                  }}
+                />
               )}
             </div>
 
@@ -534,6 +550,16 @@ const StudentNavbar: React.FC = () => {
         )}
       </div>
 
+        {/* BOTÃO DE DESTAQUE ASSISTENTE NEXUS (DESKTOP) */}
+        {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && (
+          <div className="hidden md:flex items-center shrink-0">
+            <NexusTriggerButton
+              size="sm"
+              onClick={() => setIsNexusOverlayOpen(true)}
+            />
+          </div>
+        )}
+
       {/* TIMERS (Always Visible) */}
       <div className="flex items-center gap-6 hidden md:flex">
         {/* Tempo no Plano */}
@@ -560,6 +586,17 @@ const StudentNavbar: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS PARA O PLANO ATIVO */}
+      {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && (
+        <NexusFullscreenOverlay
+          isOpen={isNexusOverlayOpen}
+          onClose={() => setIsNexusOverlayOpen(false)}
+          resourceTitle={activePlanData.title}
+          projectIds={normalizeNexusProjectIds(activePlanData.nexus_projetos_ids)}
+          minimizeLabel="Minimizar / Voltar ao Curso"
+        />
+      )}
     </div>
   );
 };

@@ -28,6 +28,11 @@ import {
   resendFailedClassContractEmails,
   revokeAutentiqueContractEnrollment,
 } from './src/backend/services/autentiqueService.js';
+import {
+  handleNexusSsoRequest,
+  handleNexusImportSimuladoRequest,
+  NexusServiceError,
+} from './src/backend/services/nexusBackendService.js';
 
 process.stdout.write(">>>> [SISTEMA] SERVIDOR INICIALIZADO COM SUCESSO <<<<\n");
 
@@ -264,6 +269,47 @@ async function setupVite(app: any) {
         success: false,
         fallbackClient: true,
         error: msg,
+      });
+    }
+  });
+
+  // Rotas de Integração Assistente NEXUS (SSO HMAC-SHA256 & Importação de Simulado)
+  app.post('/api/nexus/sso', async (req, res) => {
+    try {
+      const result = await handleNexusSsoRequest(
+        req.body,
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+      );
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(200).json(result);
+    } catch (error: unknown) {
+      if (error instanceof NexusServiceError) {
+        return res.status(error.statusCode).json({ ok: false, error: error.message });
+      }
+      console.error('[NEXUS SSO] Unexpected error:', error);
+      return res.status(500).json({
+        ok: false,
+        error: 'Erro interno ao gerar token de acesso ao Assistente NEXUS.',
+      });
+    }
+  });
+
+  app.post('/api/nexus/importar-simulado', async (req, res) => {
+    try {
+      const result = await handleNexusImportSimuladoRequest(
+        req.body,
+        typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+      );
+      res.setHeader('Cache-Control', 'no-store, private');
+      return res.status(result.status).json(result.data);
+    } catch (error: unknown) {
+      if (error instanceof NexusServiceError) {
+        return res.status(error.statusCode).json({ ok: false, error: error.message });
+      }
+      console.error('[NEXUS IMPORT SIMULADO] Unexpected error:', error);
+      return res.status(500).json({
+        ok: false,
+        error: 'Erro interno ao enviar simulado para o Assistente NEXUS.',
       });
     }
   });

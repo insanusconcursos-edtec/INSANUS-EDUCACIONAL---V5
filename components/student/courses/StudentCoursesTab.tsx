@@ -195,78 +195,81 @@ export function StudentCoursesTab() {
     <div className="max-w-[1600px] mx-auto p-6 md:p-8 space-y-8 animate-in fade-in pb-20">
       
       {/* Título */}
-      <div className="flex flex-col gap-2">
-        <h2 className="text-4xl md:text-5xl font-black text-white tracking-tighter uppercase">
+      <div className="flex flex-col gap-1.5">
+        <span className="z-kicker">Acervo de Videoaulas</span>
+        <h2 className="text-3xl md:text-4xl font-bold text-[#F4F4F5] tracking-[-0.025em] uppercase">
             Cursos <span className="text-red-600">Online</span>
         </h2>
-        <p className="text-zinc-400 text-sm font-medium">
+        <p className="text-[#A1A1AA] text-sm">
             Acesse suas videoaulas e materiais exclusivos.
         </p>
       </div>
 
-      {/* Barra de Filtros */}
-      <div className="bg-[#121418] p-3 rounded-xl border border-zinc-800 flex flex-col md:flex-row gap-3 items-center shadow-lg">
+      {/* Barra de Filtros Unificada (.z-surface, sem bordas duplas) */}
+      <div className="z-surface !bg-[#0C0D10] !bg-none rounded-xl border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_32px_-16px_rgba(0,0,0,0.75)] flex flex-col md:flex-row md:items-center md:h-11 divide-y md:divide-y-0 md:divide-x divide-white/[0.08] overflow-hidden">
         
-        <div className="flex items-center gap-2 px-3 text-zinc-500 font-bold text-xs uppercase tracking-wider shrink-0">
-            <Filter size={16} />
-            Filtros:
+        <div className="flex items-center gap-2 px-3.5 h-10 md:h-full z-kicker !text-zinc-400 shrink-0 select-none">
+            <Filter size={13} className="text-zinc-500" />
+            <span>Filtros</span>
         </div>
 
         {/* Select Categoria */}
-        <div className="relative w-full md:w-auto min-w-[200px]">
+        <div className="relative w-full md:w-52 lg:w-56 h-10 md:h-full shrink-0">
             <select
                 value={selectedCategory}
                 onChange={(e) => { setSelectedCategory(e.target.value); setSelectedSubcategory(''); }}
-                className="w-full bg-black border border-zinc-800 rounded-lg px-3 py-2.5 text-xs text-white focus:border-red-600 outline-none uppercase font-bold appearance-none cursor-pointer"
+                aria-label="Filtrar por categoria"
+                className="w-full h-full bg-transparent px-3.5 pr-8 text-xs font-medium text-zinc-200 hover:text-white focus:bg-white/[0.03] outline-none appearance-none cursor-pointer transition-colors"
             >
-                <option value="">Todas as Categorias</option>
+                <option value="" className="bg-[#12141A] text-zinc-100">Todas as Categorias</option>
                 {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                    <option key={cat.id} value={cat.id} className="bg-[#12141A] text-zinc-100">{cat.name}</option>
                 ))}
             </select>
-            <div className="absolute right-3 top-3 pointer-events-none text-zinc-500">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
             </div>
         </div>
 
         {/* Select Subcategoria */}
-        <div className="relative w-full md:w-auto min-w-[200px]">
+        <div className="relative w-full md:w-52 lg:w-56 h-10 md:h-full shrink-0">
             <select
                 value={selectedSubcategory}
                 onChange={(e) => setSelectedSubcategory(e.target.value)}
                 disabled={!selectedCategory}
-                className="w-full bg-black border border-zinc-800 rounded-lg px-3 py-2.5 text-xs text-white focus:border-red-600 outline-none uppercase font-bold appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-label="Filtrar por subcategoria"
+                className="w-full h-full bg-transparent px-3.5 pr-8 text-xs font-medium text-zinc-200 hover:text-white focus:bg-white/[0.03] outline-none appearance-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
-                <option value="">Todas as Subcategorias</option>
+                <option value="" className="bg-[#12141A] text-zinc-100">Todas as Subcategorias</option>
                 {currentSubcategories.map((sub, idx) => (
-                    <option key={idx} value={sub}>{sub}</option>
+                    <option key={idx} value={sub} className="bg-[#12141A] text-zinc-100">{sub}</option>
                 ))}
             </select>
-            <div className="absolute right-3 top-3 pointer-events-none text-zinc-500">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-500">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
             </div>
         </div>
 
         {/* Campo de Busca */}
-        <div className="flex-1 w-full relative">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+        <div className="flex-1 w-full h-10 md:h-full relative flex items-center">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 pointer-events-none" />
             <input 
                 type="text" 
-                placeholder="BUSCAR POR NOME OU ÓRGÃO..." 
+                placeholder="Buscar por nome ou órgão..." 
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-black border border-zinc-800 rounded-lg pl-9 p-2.5 text-xs text-white focus:border-red-600 outline-none uppercase font-bold placeholder-zinc-700"
+                className="w-full h-full bg-transparent pl-9 pr-3.5 text-xs font-medium text-zinc-100 focus:bg-white/[0.03] outline-none placeholder:text-zinc-500 transition-colors"
             />
         </div>
       </div>
 
       {/* Grid de Resultados */}
       {filteredCourses.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 border-2 border-dashed border-zinc-800 rounded-2xl bg-zinc-900/20 text-center">
-            <div className="bg-zinc-800 p-4 rounded-full mb-4 text-zinc-500">
-                <PlayCircle size={32} />
+        <div className="flex flex-col items-center justify-center py-20 border border-dashed border-white/[0.1] rounded-2xl bg-[#0C0D10]/60 text-center">
+            <div className="bg-[#12141A] border border-white/[0.08] p-4 rounded-full mb-4 text-zinc-400">
+                <PlayCircle size={28} />
             </div>
-            <h3 className="text-zinc-300 font-bold uppercase text-lg">Nenhum curso encontrado</h3>
+            <h3 className="text-zinc-200 font-semibold uppercase tracking-wide text-sm">Nenhum curso encontrado</h3>
             <p className="text-zinc-500 text-xs mt-2 max-w-md">
                 {myCourses.length === 0 
                     ? "Você ainda não possui cursos liberados em sua conta. Entre em contato com o suporte." 
@@ -277,10 +280,17 @@ export function StudentCoursesTab() {
         <div className="space-y-12">
             {/* Seção Cursos Regulares */}
             {regularCourses.length > 0 && (
-                <div className="space-y-6">
-                    <div className="flex items-center gap-3">
-                        <div className="h-8 w-1 bg-red-600 rounded-full shadow-[0_0_10px_rgba(220,38,38,0.5)]"></div>
-                        <h3 className="text-xl font-black text-white uppercase tracking-tight">Cursos <span className="text-red-600">Regulares</span></h3>
+                <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
+                        <div className="flex items-center gap-3">
+                            <div className="h-5 w-1 bg-red-600 rounded-full" />
+                            <h3 className="text-lg font-bold text-[#F4F4F5] uppercase tracking-[-0.015em]">
+                                Cursos <span className="text-red-600">Regulares</span>
+                            </h3>
+                        </div>
+                        <span className="z-kicker z-num">
+                            {regularCourses.length} {regularCourses.length === 1 ? 'curso' : 'cursos'}
+                        </span>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
                         {regularCourses.map(course => {
@@ -300,10 +310,17 @@ export function StudentCoursesTab() {
 
             {/* Seção Cursos Isolados */}
             {isolatedCourses.length > 0 && (
-                <div className="space-y-6">
-                    <div className="flex items-center gap-3">
-                        <div className="h-8 w-1 bg-zinc-600 rounded-full"></div>
-                        <h3 className="text-xl font-black text-white uppercase tracking-tight">Cursos <span className="text-zinc-500">Isolados</span></h3>
+                <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
+                        <div className="flex items-center gap-3">
+                            <div className="h-5 w-1 bg-zinc-500 rounded-full" />
+                            <h3 className="text-lg font-bold text-[#F4F4F5] uppercase tracking-[-0.015em]">
+                                Cursos <span className="text-zinc-400">Isolados</span>
+                            </h3>
+                        </div>
+                        <span className="z-kicker z-num">
+                            {isolatedCourses.length} {isolatedCourses.length === 1 ? 'curso' : 'cursos'}
+                        </span>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
                         {isolatedCourses.map(course => {
@@ -323,13 +340,15 @@ export function StudentCoursesTab() {
 
             {/* SEÇÃO DA LOJA (Produtos não adquiridos) */}
             {availableProducts.length > 0 && (
-                <div className="space-y-6 pt-12 border-t border-zinc-900">
-                    <div className="flex items-center justify-between">
+                <div className="space-y-5 pt-8 border-t border-white/[0.07]">
+                    <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                            <div className="h-8 w-1 bg-gradient-to-b from-yellow-500 to-amber-600 rounded-full shadow-[0_0_15px_rgba(245,158,11,0.4)]"></div>
-                            <h3 className="text-xl font-black text-white uppercase tracking-tight">Expandir <span className="text-amber-500">Biblioteca</span></h3>
+                            <div className="h-5 w-1 bg-amber-500 rounded-full" />
+                            <h3 className="text-lg font-bold text-[#F4F4F5] uppercase tracking-[-0.015em]">
+                                Expandir <span className="text-amber-500">Biblioteca</span>
+                            </h3>
                         </div>
-                        <span className="text-[10px] font-black text-amber-500 bg-amber-500/10 px-3 py-1 rounded border border-amber-500/20 uppercase tracking-widest">
+                        <span className="bg-[#0C0D10] border border-white/[0.08] px-3 py-1 rounded-lg z-kicker z-num !text-zinc-300">
                             {availableProducts.length} pacotes disponíveis
                         </span>
                     </div>

@@ -61,150 +61,154 @@ export const StudentCourseCard: React.FC<StudentCourseCardProps> = ({ course, on
         }
         if (onClick) onClick(course);
       }}
-      className={`group relative aspect-[474/1000] rounded-xl overflow-hidden cursor-pointer border shadow-lg transition-all duration-300 hover:shadow-2xl ${
-        effectiveLocked 
-          ? 'border-zinc-800 hover:border-red-600/50' 
-          : 'border-gray-800 hover:shadow-red-900/20 hover:border-red-600/30'
-      }`}
+      className="group relative aspect-[474/1000] rounded-[14px] overflow-hidden cursor-pointer bg-[#0C0D10] border border-white/[0.09] hover:border-white/25 hover:-translate-y-1.5 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.85)] hover:shadow-[0_24px_48px_-18px_rgba(0,0,0,0.95)] transition-all duration-300"
     >
       {/* --- BADGE BOLSISTA --- */}
       {isScholarship && (
-        <div className="absolute top-2 left-2 z-10">
-          <span className="bg-blue-900/80 backdrop-blur-sm text-blue-400 border border-blue-800 text-[10px] font-black px-2 py-0.5 rounded shadow-lg uppercase tracking-widest">
+        <div className="absolute top-2.5 left-2.5 z-10">
+          <span className="inline-flex items-center gap-1.5 bg-black/65 backdrop-blur-md border border-white/15 text-zinc-100 text-[10px] font-semibold px-2.5 py-1 rounded-md shadow-sm uppercase tracking-[0.08em]">
             Bolsista
           </span>
         </div>
       )}
 
-      {/* --- CADEADO (Para Cursos Bloqueados pelo Admin, Trancados ou Manutenção) --- */}
+      {/* --- CADEADO / STATUS (Cursos Bloqueados, Trancados ou Manutenção) --- */}
       {(effectiveLocked || isMaintenance) && (
-        <div className="absolute top-2 right-2 z-10 flex flex-col gap-1 items-end">
-          <div className={`backdrop-blur-md border p-1.5 rounded shadow-lg ${isMaintenance ? 'bg-orange-500/80 text-white border-orange-400/50' : 'bg-black/80 text-zinc-300 border-zinc-700/50'}`}>
+        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1.5 items-end">
+          <div className="bg-black/65 backdrop-blur-md border border-white/15 text-zinc-100 p-1.5 rounded-md shadow-sm">
             {isMaintenance ? (
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
+              <svg className="w-3 h-3 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
             ) : (
-                <Lock size={12} />
+              <Lock size={12} />
             )}
           </div>
           {isBlockedByAdmin && (
-            <div className="bg-black/90 border border-zinc-700 text-zinc-300 text-[9px] font-black px-2 py-0.5 rounded shadow-lg uppercase tracking-widest">
+            <div className="inline-flex items-center gap-1.5 bg-black/65 backdrop-blur-md border border-white/15 text-zinc-100 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-[0.06em]">
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
               Bloqueado
             </div>
           )}
           {isBlockedByAdmin && course.unlockDate && (
-            <div className="bg-red-600 text-white text-[8px] font-black px-2 py-0.5 rounded shadow-lg uppercase tracking-widest">
-              Libera: {course.unlockDate.split('-').reverse().join('/')}
+            <div className="bg-black/65 backdrop-blur-md border border-white/15 text-zinc-200 text-[10px] font-medium px-2 py-0.5 rounded-md z-num">
+              Libera {course.unlockDate.split('-').reverse().join('/')}
             </div>
           )}
           {isMaintenance && (
-            <div className="bg-orange-600 text-white text-[8px] font-black px-2 py-0.5 rounded shadow-lg uppercase tracking-widest">
+            <div className="inline-flex items-center gap-1.5 bg-black/65 backdrop-blur-md border border-white/15 text-zinc-100 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-[0.06em]">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
               Manutenção
             </div>
           )}
           {isLocked && !isBlockedByAdmin && price !== undefined && (
-            <div className="bg-red-600 text-white text-[9px] font-black px-2 py-1 rounded shadow-lg uppercase tracking-tighter">
+            <div className="bg-black/65 backdrop-blur-md border border-white/15 text-zinc-100 text-[10px] font-semibold px-2.5 py-1 rounded-md shadow-sm z-num">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(price)}
             </div>
           )}
         </div>
       )}
 
-      {/* --- IMAGEM DA CAPA (Fundo Total - Preto e Branco se bloqueado) --- */}
+      {/* --- IMAGEM DA CAPA (Micro-zoom cinematográfico) --- */}
       <img 
         src={course.coverUrl} 
         alt={course.title || course.name} 
-        className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-110 ${(effectiveLocked || isMaintenance) ? 'grayscale opacity-60' : ''}`}
+        className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${(effectiveLocked || isMaintenance) ? 'grayscale opacity-60' : ''}`}
         loading="lazy"
       />
 
-      {/* --- DATAS DE ACESSO (Se liberado) --- */}
+      {/* --- DATAS DE ACESSO (Se liberado - Pílula vidro fosco escuro) --- */}
       {!effectiveLocked && !isMaintenance && (course.startDate || course.endDate) && (
-        <div className="absolute top-2 right-2 z-10 flex flex-col gap-1 items-end">
-          <div className="bg-black/70 backdrop-blur-md border border-white/10 p-2 rounded-lg flex flex-col gap-1 items-end shadow-2xl">
-              <div className="flex items-center gap-1.5 text-[8px] font-black uppercase tracking-widest text-zinc-400">
-                <div className="w-1 h-1 bg-green-500 rounded-full animate-pulse"></div>
-                Acesso Ativo
-              </div>
-              <div className="flex flex-col items-end opacity-80">
-                <span className="text-[7px] font-bold text-zinc-500 uppercase">Expira em:</span>
-                <span className="text-[9px] font-black text-white">{formatDate(course.endDate)}</span>
-              </div>
+        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1 items-end">
+          <div className="bg-black/65 backdrop-blur-md border border-white/15 px-2.5 py-1.5 rounded-lg flex flex-col gap-0.5 items-end shadow-lg">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-100 tracking-[0.04em] leading-none">
+              <span className="w-1.5 h-1.5 bg-[#10B981] rounded-full shrink-0" />
+              <span>Acesso Ativo</span>
+            </div>
+            <div className="flex items-center gap-1 text-[9px] text-zinc-400 leading-none pt-0.5">
+              <span>Expira</span>
+              <span className="font-semibold text-zinc-200 z-num">{formatDate(course.endDate)}</span>
+            </div>
           </div>
         </div>
       )}
 
       {/* --- OVERLAY DE INTERAÇÃO (Aparece no Hover) --- */}
-      <div className={`absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-all duration-300 flex flex-col items-center justify-center backdrop-blur-[2px] ${(effectiveLocked || isMaintenance) ? 'bg-black/60' : ''}`}>
+      <div className={`absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-center justify-center backdrop-blur-[1.5px] ${(effectiveLocked || isMaintenance) ? 'bg-black/55' : ''}`}>
         
         {isBlockedByAdmin ? (
-            <div className="flex flex-col items-center gap-3 px-6 text-center">
-               <div className="bg-zinc-800 text-zinc-400 rounded-full p-4 shadow-lg border border-zinc-700">
-                   <Lock size={24} />
-               </div>
-               <p className="text-white text-[10px] font-bold uppercase tracking-widest leading-tight">
-                   Curso Bloqueado pelo Administrador
-               </p>
-               {course.unlockDate && (
-                   <p className="text-red-400 text-[9px] font-black uppercase tracking-widest">
-                       Liberação: {course.unlockDate.split('-').reverse().join('/')}
-                   </p>
-               )}
+          <div className="flex flex-col items-center gap-2.5 px-5 text-center">
+            <div className="bg-black/75 backdrop-blur-md text-zinc-200 rounded-full p-3.5 shadow-lg border border-white/15">
+              <Lock size={20} />
             </div>
+            <p className="text-zinc-100 text-[10px] font-semibold uppercase tracking-[0.1em] leading-tight">
+              Curso Bloqueado pelo Administrador
+            </p>
+            {course.unlockDate && (
+              <p className="text-zinc-300 text-[10px] font-medium z-num">
+                Liberação: {course.unlockDate.split('-').reverse().join('/')}
+              </p>
+            )}
+          </div>
         ) : isMaintenance ? (
-            <div className="flex flex-col items-center gap-3 px-6 text-center">
-               <div className="bg-orange-600 text-white rounded-full p-4 shadow-lg shadow-orange-900/40">
-                   <Lock size={24} />
-               </div>
-               <p className="text-white text-[10px] font-bold uppercase tracking-widest leading-tight">
-                   Curso em Manutenção
-               </p>
-               {maintenanceMode?.endDate && (
-                   <p className="text-orange-400 text-[8px] font-bold uppercase tracking-tighter">
-                       Até: {new Date(maintenanceMode.endDate + 'T12:00:00').toLocaleDateString('pt-BR')}
-                   </p>
-               )}
+          <div className="flex flex-col items-center gap-2.5 px-5 text-center">
+            <div className="bg-black/75 backdrop-blur-md text-amber-400 rounded-full p-3.5 shadow-lg border border-white/15">
+              <Lock size={20} />
             </div>
+            <p className="text-zinc-100 text-[10px] font-semibold uppercase tracking-[0.1em] leading-tight">
+              Curso em Manutenção
+            </p>
+            {maintenanceMode?.endDate && (
+              <p className="text-zinc-300 text-[10px] font-medium z-num">
+                Até: {new Date(maintenanceMode.endDate + 'T12:00:00').toLocaleDateString('pt-BR')}
+              </p>
+            )}
+          </div>
         ) : isLocked ? (
-           <div className="flex flex-col items-center gap-3">
-              <div className="bg-white text-black rounded-full p-4 shadow-lg transform scale-50 group-hover:scale-100 transition-all duration-300 ease-out font-black text-xs uppercase tracking-widest">
-                 Comprar
-              </div>
-              <p className="text-white text-[10px] font-bold uppercase tracking-widest px-4 text-center">Acesso Imediato</p>
-           </div>
+          <div className="flex flex-col items-center gap-2.5">
+            <div className="z-btn-hero !rounded-full !px-5 !min-h-[38px] text-[11px] uppercase tracking-[0.08em] transform scale-95 group-hover:scale-100 transition-transform duration-200">
+              Comprar
+            </div>
+            <p className="text-zinc-200 text-[10px] font-medium uppercase tracking-[0.1em] px-4 text-center">Acesso Imediato</p>
+          </div>
         ) : (
-          <div className="bg-red-600 text-white rounded-full p-4 shadow-lg shadow-red-600/40 transform scale-50 group-hover:scale-100 transition-all duration-300 ease-out">
-              <svg className="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M8 5v14l11-7z" />
-              </svg>
+          <div className="bg-red-600/95 text-white rounded-full p-3.5 border border-white/20 shadow-[0_10px_28px_-6px_rgba(220,38,38,0.75)] transform scale-90 group-hover:scale-100 transition-transform duration-200 ease-out">
+            <svg className="w-7 h-7 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z" />
+            </svg>
           </div>
         )}
 
       </div>
 
-      {/* Gradiente sutil na base */}
-      <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black via-black/40 to-transparent opacity-90 pointer-events-none" />
+      {/* Gradiente escuro reforçado nos 30%+ inferiores para leitura limpa */}
+      <div className="absolute inset-x-0 bottom-0 h-[44%] bg-gradient-to-t from-black/95 via-black/70 to-transparent pointer-events-none" />
       
-      {/* Título e Datas na base */}
-      <div className="absolute bottom-4 left-4 right-4 z-10 space-y-2">
-        <div className="flex items-center gap-2">
-          {course.organization && (
-            <span className="text-[9px] font-black text-red-500 uppercase tracking-widest bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">
-              {course.organization}
-            </span>
-          )}
-          {course.categoryName && (
-            <span className="text-[9px] font-bold text-zinc-400 uppercase tracking-wider bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700">
-              {course.categoryName}
-            </span>
-          )}
-        </div>
+      {/* Rótulo do Órgão (.z-kicker) e Título na base */}
+      <div className="absolute bottom-3.5 left-3.5 right-3.5 z-10 space-y-1">
+        {(course.organization || course.categoryName) && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {course.organization && (
+              <span className="z-kicker !text-zinc-300 truncate max-w-full">
+                {course.organization}
+              </span>
+            )}
+            {course.organization && course.categoryName && (
+              <span className="text-zinc-500 text-[10px]">·</span>
+            )}
+            {course.categoryName && (
+              <span className="z-kicker !text-zinc-400 truncate max-w-full">
+                {course.categoryName}
+              </span>
+            )}
+          </div>
+        )}
 
-        <h3 className="text-white text-sm font-black uppercase tracking-tight line-clamp-2 leading-tight drop-shadow-md">
+        <h3 className="text-[#F4F4F5] text-sm font-bold uppercase tracking-[-0.01em] line-clamp-2 leading-snug drop-shadow-sm">
           {course.title || course.name}
         </h3>
       </div>
     </div>
   );
 };
+

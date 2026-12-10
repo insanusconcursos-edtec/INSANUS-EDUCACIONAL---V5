@@ -8,6 +8,8 @@ import { subscribeToMentors } from '../../services/mentorService';
 import { Mentor } from '../../types/chat';
 import { courseService } from '../../services/courseService';
 import { OnlineCourse } from '../../types/course';
+import { NexusIntegrationFields } from './nexus/NexusIntegrationFields';
+import { normalizeNexusProjectIds } from '../../services/nexusService';
 
 interface PlanFormProps {
   isOpen: boolean;
@@ -35,7 +37,10 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
     draftWhitelist: [] as string[],
     excludeFromFreePass: false,
     isBlocked: false,
-    unlockDate: ''
+    unlockDate: '',
+    acesso_nexus: false,
+    nexus_projetos_ids: [] as number[],
+    turma_simulados_nexus_id: null as string | null
   });
   
   // Estado para lidar com upload
@@ -76,7 +81,10 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         draftWhitelist: planToEdit.draftWhitelist || [],
         excludeFromFreePass: !!planToEdit.excludeFromFreePass,
         isBlocked: !!planToEdit.isBlocked,
-        unlockDate: planToEdit.unlockDate || ''
+        unlockDate: planToEdit.unlockDate || '',
+        acesso_nexus: Boolean(planToEdit.acesso_nexus),
+        nexus_projetos_ids: normalizeNexusProjectIds(planToEdit.nexus_projetos_ids),
+        turma_simulados_nexus_id: planToEdit.turma_simulados_nexus_id || null
       });
       setPreviewUrl(planToEdit.imageUrl);
       setSelectedFile(null);
@@ -97,7 +105,10 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         draftWhitelist: [],
         excludeFromFreePass: false,
         isBlocked: false,
-        unlockDate: ''
+        unlockDate: '',
+        acesso_nexus: false,
+        nexus_projetos_ids: [],
+        turma_simulados_nexus_id: null
       });
       setPreviewUrl('');
       setSelectedFile(null);
@@ -159,7 +170,15 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
 
       const planData = {
         ...formData,
-        imageUrl: finalImageUrl
+        imageUrl: finalImageUrl,
+        acesso_nexus: Boolean(formData.acesso_nexus),
+        nexus_projetos_ids: formData.acesso_nexus
+          ? normalizeNexusProjectIds(formData.nexus_projetos_ids)
+          : [],
+        turma_simulados_nexus_id:
+          formData.acesso_nexus && formData.turma_simulados_nexus_id
+            ? formData.turma_simulados_nexus_id
+            : null
       };
 
       if (planToEdit && planToEdit.id) {
@@ -586,6 +605,20 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
                   <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-red"></div>
               </label>
           </div>
+
+          {/* INTEGRAÇÃO ASSISTENTE NEXUS */}
+          <NexusIntegrationFields
+            acessoNexus={formData.acesso_nexus}
+            nexusProjetosIds={formData.nexus_projetos_ids}
+            turmaSimuladosNexusId={formData.turma_simulados_nexus_id}
+            simulatedClasses={simClasses}
+            onChange={(nexusUpdates) =>
+              setFormData((prev) => ({
+                ...prev,
+                ...nexusUpdates,
+              }))
+            }
+          />
 
           {/* SEGURANÇA E FREE PASS */}
           <div className="bg-[#1a1d24] p-4 rounded-xl border border-zinc-800 space-y-4">

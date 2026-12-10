@@ -94,5 +94,9 @@ export interface Plan {
   excludeFromFreePass?: boolean;
   isBlocked?: boolean;
   unlockDate?: string | null;
+  // Integração Assistente NEXUS
+  acesso_nexus?: boolean;
+  nexus_projetos_ids?: number[];
+  turma_simulados_nexus_id?: string | null;
 }
 

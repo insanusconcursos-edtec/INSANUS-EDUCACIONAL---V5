@@ -5,6 +5,7 @@ import { courseService } from '../../../../services/courseService';
 import { CoursePlayerSidebar } from './CoursePlayerSidebar';
 import { CoursePlayerContent } from './CoursePlayerContent';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { PLAYER_VISIBILITY_EVENT } from '../../../common/ChristmasSnowOverlay';
 
 interface CoursePlayerProps {
   course: OnlineCourse;
@@ -25,6 +26,13 @@ export function CoursePlayer({ course, module, onBack }: CoursePlayerProps) {
   
   // Estado para armazenar IDs das aulas concluídas
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent<boolean>(PLAYER_VISIBILITY_EVENT, { detail: true }));
+    return () => {
+      window.dispatchEvent(new CustomEvent<boolean>(PLAYER_VISIBILITY_EVENT, { detail: false }));
+    };
+  }, []);
 
   useEffect(() => {
     const loadData = async () => {
