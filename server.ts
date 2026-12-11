@@ -1521,8 +1521,22 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
     console.log(">>>> [VIBECODE V5] PROCESSANDO NOVO PEDIDDO <<<<");
     try {
       const { dbAdmin } = getAdminConfig();
-      const body = req.body;
+      const body = req.body || {};
       const productId = body.productId || body.metadata?.courseId;
+
+      const forwardedFor = req.headers['x-forwarded-for'];
+      const rawClientIp = Array.isArray(forwardedFor)
+        ? forwardedFor[0]
+        : typeof forwardedFor === 'string'
+          ? forwardedFor.split(',')[0]
+          : req.socket?.remoteAddress || '';
+      const rawUserAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+
+      body.metadata = {
+        ...(body.metadata && typeof body.metadata === 'object' ? body.metadata : {}),
+        ...(rawClientIp ? { meta_client_ip: String(rawClientIp).trim().slice(0, 45) } : {}),
+        ...(rawUserAgent ? { meta_user_agent: rawUserAgent.trim().slice(0, 250) } : {}),
+      };
 
       // 1. Coleta de Coprodutores para o Split
       let coproducers: any[] = [];

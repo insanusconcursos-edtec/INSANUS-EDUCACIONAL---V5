@@ -42,6 +42,7 @@ import StandaloneCheckout from './pages/checkout/StandaloneCheckout';
 import SuccessPage from './pages/checkout/SuccessPage';
 import { NotebookPopout } from './components/student/tools/NotebookPopout';
 import { FloatingStudyTimer } from './components/student/goals/FloatingStudyTimer';
+import { MetaPixelTracker } from './components/common/MetaPixelTracker';
 
 // Student Pages Imports
 import { 
@@ -127,6 +128,7 @@ const App: React.FC = () => {
         <SpacedReviewModalProvider>
         <EdictDataProvider>
           <Toaster position="top-right" />
+          <MetaPixelTracker />
           <FloatingStudyTimer />
           <Routes>
             <Route path="/migracao/:token" element={<MigrationEnrollment />} />

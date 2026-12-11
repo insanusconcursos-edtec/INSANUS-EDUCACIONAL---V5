@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { getProductByOfferId } from '../../services/productService';
 import { TictoProduct, ProductOffer } from '../../types/product';
@@ -12,6 +12,12 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { Loader2, ShieldCheck, CreditCard, QrCode, Lock, Copy, Check, CheckCircle2, ArrowRight, ChevronDown, X, Timer, Users2, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isValidCPF } from '../../utils/cpfValidation';
+import {
+  getMetaTrackingMetadata,
+  trackMetaAddPaymentInfo,
+  trackMetaInitiateCheckout,
+  trackMetaPurchase,
+} from '../../utils/metaPixel';
 
 const INSTALLMENT_MULTIPLIERS: Record<number, number> = {
   1: 1.00000, 2: 1.04018, 3: 1.06027, 4: 1.08036,
@@ -53,6 +59,7 @@ export default function StandaloneCheckout() {
   });
   const [fetchingCep, setFetchingCep] = useState(false);
   const navigate = useNavigate();
+  const hasTrackedInitiateRef = useRef<string | null>(null);
 
   // Cálculo Dinâmico de Preço com base no Método de Pagamento e Quantidade de Pessoas
   const totalToPay = useMemo(() => {
@@ -295,6 +302,13 @@ export default function StandaloneCheckout() {
           
           if (data.success && data.status === 'paid') {
             clearInterval(pollingInterval);
+            trackMetaPurchase({
+              eventId: orderId,
+              value: Number(totalToPay),
+              contentIds: [product?.id || 'product'],
+              contentName: product && offer ? `${product.name} - ${offer.name}` : 'Insanus Educacional',
+              numItems: 1 + friends.length,
+            });
             toast.success("Pagamento confirmado! Redirecionando...");
             setTimeout(() => {
               navigate('/obrigado');
@@ -309,7 +323,7 @@ export default function StandaloneCheckout() {
     return () => {
       if (pollingInterval) clearInterval(pollingInterval);
     };
-  }, [pixData, orderId, navigate]);
+  }, [pixData, orderId, navigate, totalToPay, product, offer, friends.length]);
 
   useEffect(() => {
     if (offer?.lotUrgencyEnabled && offer?.lotUrgencyType === 'date' && offer?.lotDateDeadline) {
@@ -397,6 +411,21 @@ export default function StandaloneCheckout() {
     loadData();
   }, [offerId]);
 
+  // Meta Pixel: InitiateCheckout assim que produto e oferta carregarem
+  useEffect(() => {
+    if (!product?.id || !offer?.id) return;
+    const trackingKey = `${product.id}:${offer.id}`;
+    if (hasTrackedInitiateRef.current === trackingKey) return;
+    hasTrackedInitiateRef.current = trackingKey;
+
+    trackMetaInitiateCheckout({
+      value: Number(offer.price || product.price || 0),
+      contentIds: [product.id],
+      contentName: `${product.name} - ${offer.name}`,
+      numItems: 1,
+    });
+  }, [product, offer]);
+
   const handlePayment = async () => {
     if (!product || !offer) return;
 
@@ -452,6 +481,15 @@ export default function StandaloneCheckout() {
       const formattedMonth = (cardMonth || '').trim().padStart(2, '0');
       const rawYear = (cardYear || '').trim();
       const formattedYear = rawYear.length === 2 ? `20${rawYear}` : rawYear;
+      const metaTracking = getMetaTrackingMetadata();
+
+      trackMetaAddPaymentInfo({
+        value: Number(totalToPay),
+        contentIds: [product.id!],
+        contentName: `${product.name} - ${offer.name}`,
+        numItems: 1 + friends.length,
+        paymentMethod,
+      });
 
       const paymentData = {
         transaction_amount: Number(totalToPay),
@@ -483,7 +521,8 @@ export default function StandaloneCheckout() {
           isStandalone: "true",
           refId: refId || '',
           friends: JSON.stringify(friends),
-          enrollmentFeeTotal: (offer.enrollmentFee || 0) * (1 + friends.length)
+          enrollmentFeeTotal: (offer.enrollmentFee || 0) * (1 + friends.length),
+          ...metaTracking,
         },
       };
 
@@ -500,15 +539,22 @@ export default function StandaloneCheckout() {
           }
           toast.success("PIX gerado com sucesso! Pague para liberar seu acesso.");
         } else if (status === 'paid') {
+          trackMetaPurchase({
+            eventId: result.payment?.id,
+            value: Number(totalToPay),
+            contentIds: [product.id!],
+            contentName: `${product.name} - ${offer.name}`,
+            numItems: 1 + friends.length,
+          });
           toast.success("Pagamento aprovado com sucesso!");
-          window.location.href = '/obrigado';
+          navigate('/obrigado');
         } else if (status === 'failed' || status === 'refused') {
           setErrorMessage("O pagamento foi recusado pela operadora do cartão.");
           toast.error("Pagamento Recusado");
         } else {
           // Status 'pending' ou outros para cartão/boleto
           toast.success("Pedido processado com sucesso!");
-          window.location.href = '/obrigado';
+          navigate('/obrigado');
         }
       } else {
         setErrorMessage(result.message || 'Erro ao processar pagamento');

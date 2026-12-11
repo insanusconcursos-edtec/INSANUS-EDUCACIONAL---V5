@@ -2,6 +2,7 @@ import axios from 'axios';
 import { provisionPurchase, revokePurchase } from './provisioningService.js';
 import { getAdminConfig } from './firebaseAdmin.js';
 import { sendPushNotification } from './notificationAdminService.js';
+import { sendMetaCapiPurchase } from './metaCapiService.js';
 import crypto from 'crypto';
 
 // CONFIGURAÇÃO GLOBAL DA API V5
@@ -486,6 +487,13 @@ export const handlePagarmeWebhook = async (payload: any, signature?: string) => 
       await recordAdminSalesReport(orderData);
       await recordCoproductionCommissions(orderData);
       console.log(`[PAGARME WEBHOOK] Registros finalizados com sucesso.`);
+    }
+
+    // Enviar evento Purchase para a API de Conversões da Meta (CAPI) com desduplicação por order.id
+    try {
+      await sendMetaCapiPurchase(orderData, productId && productId !== 'item_1' ? String(productId) : undefined);
+    } catch (capiErr) {
+      console.error('[META CAPI] Erro inesperado ao disparar Purchase no webhook:', capiErr);
     }
   } 
   

@@ -1,5 +1,4 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, ShieldCheck, CreditCard, Lock, QrCode, Copy, Check, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { createPagarmePayment } from '../../../services/paymentService';
@@ -7,6 +6,12 @@ import { TictoProduct } from '../../../types/product';
 import { useAuth } from '../../../contexts/AuthContext';
 import { isValidCPF } from '../../../utils/cpfValidation';
 import toast from 'react-hot-toast';
+import {
+  getMetaTrackingMetadata,
+  trackMetaAddPaymentInfo,
+  trackMetaInitiateCheckout,
+  trackMetaPurchase,
+} from '../../../utils/metaPixel';
 
 const INSTALLMENT_MULTIPLIERS: Record<number, number> = {
   1: 1.00000, 2: 1.04018, 3: 1.06027, 4: 1.08036,
@@ -31,6 +36,7 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
   const [timeLeft, setTimeLeft] = useState(1800); // 30 minutes in seconds
   const [installments, setInstallments] = useState(1);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const hasTrackedInitiateRef = useRef<string | null>(null);
 
   const maskCpf = (value: string) => {
     return value
@@ -148,41 +154,6 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
     };
   }, [pixData, timeLeft]);
 
-  // Polling do status do pagamento (PIX)
-  useEffect(() => {
-    let pollingInterval: NodeJS.Timeout;
-
-    if (pixData && orderId) {
-      pollingInterval = setInterval(async () => {
-        try {
-          const response = await fetch(`/api/payments/pagarme/status?orderId=${orderId}`);
-          const data = await response.json();
-          
-          if (data.success && data.status === 'paid') {
-            clearInterval(pollingInterval);
-            toast.success("Pagamento confirmado!");
-            setTimeout(() => {
-              onSuccess();
-              onClose();
-            }, 1000);
-          }
-        } catch (error) {
-          console.error("Erro no polling de pagamento:", error);
-        }
-      }, 5000);
-    }
-
-    return () => {
-      if (pollingInterval) clearInterval(pollingInterval);
-    };
-  }, [pixData, orderId, onSuccess, onClose]);
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
-
   const currentOffer = offerId 
     ? product.offers?.find(o => o.id === offerId) 
     : product.offers?.find(o => o.isDefault);
@@ -199,6 +170,62 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
     
     return finalPrice;
   }, [price, paymentMethod, currentOffer]);
+
+  // Meta Pixel: InitiateCheckout ao abrir o modal de checkout interno
+  useEffect(() => {
+    const trackingKey = `${product.id || product.name}:${currentOffer?.id || 'default'}`;
+    if (hasTrackedInitiateRef.current === trackingKey) return;
+    hasTrackedInitiateRef.current = trackingKey;
+
+    trackMetaInitiateCheckout({
+      value: price,
+      contentIds: [product.id || 'product'],
+      contentName: `${product.name}${currentOffer ? ` - ${currentOffer.name}` : ''}`,
+      numItems: 1,
+    });
+  }, [product.id, product.name, currentOffer, price]);
+
+  // Polling do status do pagamento (PIX)
+  useEffect(() => {
+    let pollingInterval: NodeJS.Timeout;
+
+    if (pixData && orderId) {
+      pollingInterval = setInterval(async () => {
+        try {
+          const response = await fetch(`/api/payments/pagarme/status?orderId=${orderId}`);
+          const data = await response.json();
+          
+          if (data.success && data.status === 'paid') {
+            clearInterval(pollingInterval);
+            trackMetaPurchase({
+              eventId: orderId,
+              value: totalToPay,
+              contentIds: [product.id || 'product'],
+              contentName: `${product.name}${currentOffer ? ` - ${currentOffer.name}` : ''}`,
+              numItems: 1,
+            });
+            toast.success("Pagamento confirmado!");
+            setTimeout(() => {
+              onSuccess();
+              onClose();
+            }, 1000);
+          }
+        } catch (error) {
+          console.error("Erro no polling de pagamento:", error);
+        }
+      }, 5000);
+    }
+
+    return () => {
+      if (pollingInterval) clearInterval(pollingInterval);
+    };
+  }, [pixData, orderId, onSuccess, onClose, totalToPay, product.id, product.name, currentOffer]);
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
 
   const handlePayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,10 +282,19 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
       const formattedMonth = (cardData.expiryMonth || '').trim().padStart(2, '0');
       const rawYear = (cardData.expiryYear || '').trim();
       const formattedYear = rawYear.length === 2 ? `20${rawYear}` : rawYear;
+      const metaTracking = getMetaTrackingMetadata();
+      const contentLabel = `${product.name}${currentOffer ? ` - ${currentOffer.name}` : ''}`;
+
+      trackMetaAddPaymentInfo({
+        value: totalToPay,
+        contentIds: [product.id || 'product'],
+        contentName: contentLabel,
+        paymentMethod,
+      });
 
       const paymentData = {
         transaction_amount: totalToPay,
-        description: `Compra de ${product.name}${currentOffer ? ` - ${currentOffer.name}` : ''}`,
+        description: `Compra de ${contentLabel}`,
         payment_method: paymentMethod,
         ...(paymentMethod === 'credit_card' && {
           card_number: (cardData.number || '').replace(/\D/g, ''),
@@ -280,6 +316,7 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
           userName: currentUser?.displayName || userData?.name || cardData.holderName || (currentUser as any)?.name || 'Estudante',
           userPhone: cleanPhone || '11999999999',
           userCpf: cleanCpf,
+          ...metaTracking,
         },
       };
 
@@ -293,9 +330,20 @@ export default function CheckoutModal({ product, offerId, onClose, onSuccess }: 
           }
           toast.success('PIX gerado com sucesso!');
         } else {
+          if (result.payment?.status === 'paid' || !result.payment?.status) {
+            trackMetaPurchase({
+              eventId: result.payment?.id,
+              value: totalToPay,
+              contentIds: [product.id || 'product'],
+              contentName: contentLabel,
+              numItems: 1,
+            });
+          }
           toast.success('Pedido processado com sucesso!');
-          onSuccess();
-          onClose();
+          setTimeout(() => {
+            onSuccess();
+            onClose();
+          }, 250);
         }
       } else {
         toast.error(result.message || 'Erro ao processar o pagamento.');
