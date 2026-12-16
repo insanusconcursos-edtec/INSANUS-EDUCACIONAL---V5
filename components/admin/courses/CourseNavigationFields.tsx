@@ -32,6 +32,11 @@ import {
   isCoursePresentialTabShared,
   getCoursePresentialTabLabel
 } from '../../../utils/courseNavigation';
+import { MentoriaTabConfigCard } from '../nexus/MentoriaTabConfigCard';
+import {
+  DEFAULT_NEXUS_MENTORIA_TAB_NAME,
+  getNexusMentoriaTabLabel,
+} from '../../../services/nexusService';
 
 export interface CourseNavigationDraftValue {
   hiddenTabs: NativeCourseTabId[];
@@ -54,6 +59,10 @@ interface CourseNavigationFieldsProps {
   availablePresentialModules: PresentialModuleOption[];
   loadingPresentialModules?: boolean;
   compact?: boolean;
+  acessoNexus?: boolean;
+  mentoriaTabEnabled?: boolean;
+  mentoriaTabName?: string;
+  onMentoriaChange?: (updates: { mentoriaTabEnabled?: boolean; mentoriaTabName?: string }) => void;
 }
 
 const NATIVE_COURSE_TAB_ICONS: Record<
@@ -85,7 +94,11 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
   loadingClasses = false,
   availablePresentialModules,
   loadingPresentialModules = false,
-  compact = false
+  compact = false,
+  acessoNexus = false,
+  mentoriaTabEnabled = false,
+  mentoriaTabName = DEFAULT_NEXUS_MENTORIA_TAB_NAME,
+  onMentoriaChange,
 }) => {
   const selectedClassObj = useMemo(
     () => availablePresentialClasses.find((c) => c.id === value.linkedPresentialId) || null,
@@ -94,10 +107,17 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
 
   // Ordem real das abas renderizadas em CourseDetails.tsx
   const previewTabs = useMemo(() => {
-    const items: Array<{ key: string; label: string; source: 'native' | 'presential' }> = [];
+    const items: Array<{ key: string; label: string; source: 'native' | 'presential' | 'nexus' }> = [];
 
     if (!isNativeCourseTabHidden(value, 'MODULES')) {
       items.push({ key: 'MODULES', label: 'MÓDULOS DO CURSO', source: 'native' });
+    }
+    if (acessoNexus && mentoriaTabEnabled) {
+      items.push({
+        key: 'MENTORIA',
+        label: getNexusMentoriaTabLabel({ mentoriaTabName }),
+        source: 'nexus'
+      });
     }
     if (isCoursePresentialTabShared(value, 'dailyGoals')) {
       items.push({
@@ -152,7 +172,7 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
     }
 
     return items;
-  }, [value]);
+  }, [value, acessoNexus, mentoriaTabEnabled, mentoriaTabName]);
 
   const toggleNativeTab = (tabId: NativeCourseTabId) => {
     const nextHidden = value.hiddenTabs.includes(tabId)
@@ -303,12 +323,12 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
             Prévia das Abas do Curso ({previewTabs.length}{' '}
             {previewTabs.length === 1 ? 'aba visível' : 'abas visíveis'})
           </span>
-          <div className="flex items-center gap-3 text-[10px] font-bold">
+          <div className="flex items-center gap-3 text-[10px] font-bold flex-wrap">
             <span className="flex items-center gap-1.5 text-zinc-400">
               <span className="w-2 h-2 rounded-full bg-zinc-600" /> Nativa do Curso
             </span>
             <span className="flex items-center gap-1.5 text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Turma Presencial
+              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Turma Presencial / Nexus
             </span>
           </div>
         </div>
@@ -323,12 +343,17 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
               <div
                 key={item.key}
                 className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest whitespace-nowrap border flex items-center gap-2 shrink-0 ${
-                  item.source === 'presential'
+                  item.source === 'presential' || item.source === 'nexus'
                     ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
                     : 'bg-zinc-900 border-zinc-700/80 text-zinc-200'
                 }`}
               >
                 <span>{item.label}</span>
+                {item.source === 'nexus' && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[8px] font-black">
+                    NEXUS
+                  </span>
+                )}
                 {idx === 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[8px] font-black">
                     INICIAL
@@ -433,6 +458,18 @@ export const CourseNavigationFields: React.FC<CourseNavigationFieldsProps> = ({
             );
           })}
         </div>
+
+        {onMentoriaChange && (
+          <div className="pt-2">
+            <MentoriaTabConfigCard
+              acessoNexus={Boolean(acessoNexus)}
+              enabled={Boolean(mentoriaTabEnabled)}
+              tabName={mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME}
+              onChange={onMentoriaChange}
+              compact={compact}
+            />
+          </div>
+        )}
       </div>
 
       {/* 2. VINCULAR TURMA PRESENCIAL E COMPARTILHAR RECURSOS (ABAS) */}

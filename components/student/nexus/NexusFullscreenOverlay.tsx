@@ -7,6 +7,7 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../../../contexts/AuthContext';
 import {
@@ -17,18 +18,37 @@ import {
 interface NexusTriggerButtonProps {
   onClick: () => void;
   size?: 'sm' | 'md';
+  locked?: boolean;
   className?: string;
 }
 
 export const NexusTriggerButton: React.FC<NexusTriggerButtonProps> = ({
   onClick,
   size = 'md',
+  locked = false,
   className = '',
 }) => {
   const sizeClasses =
     size === 'sm'
       ? '!min-h-[34px] !px-3 !text-[11px] !gap-1.5'
       : '!min-h-[38px] !px-4 !text-xs !gap-2';
+
+  if (locked) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`z-btn-nexus group uppercase tracking-wider shrink-0 ${sizeClasses} ${className}`}
+        title="Conheça e desbloqueie o Assistente Nexus para esta turma"
+      >
+        <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0 transition-transform duration-200 group-hover:scale-105" />
+        <span>Assistente Nexus</span>
+        <span className="ml-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-bold tracking-[0.1em] leading-none">
+          DESBLOQUEAR
+        </span>
+      </button>
+    );
+  }
 
   return (
     <button

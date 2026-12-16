@@ -9,7 +9,7 @@ import { Class } from '../../../types/class';
 import { OnlineCourse, CourseModule, CourseModuleGroup, CourseSection } from '../../../types/course';
 import { ClassScheduleEvent } from '../../../types/schedule';
 import { GuidedStudyMeta, GuidedStudyProgress } from '../../../types/guidedStudy';
-import { ArrowLeft, Calendar, GraduationCap, BookOpen, ChevronDown, Radio, Video, Clock, Play, FileText, ListTree, Target } from 'lucide-react';
+import { ArrowLeft, Calendar, GraduationCap, BookOpen, ChevronDown, Radio, Video, Clock, Play, FileText, ListTree, Target, Lock, Sparkles } from 'lucide-react';
 import { StudentClassSchedule } from '../../../components/student/presential/StudentClassSchedule';
 import { StudentPresentialDailyGoals } from '../../../components/student/presential/StudentPresentialDailyGoals';
 import { StudentCourseModulesCatalog } from '../../../components/student/courses/StudentCourseModulesCatalog';
@@ -24,11 +24,25 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { StudentCourseEdital } from '../../../components/student/courses/edital/StudentCourseEdital';
 import { CourseReviewDashboard } from '../../../components/student/courses/reviews/CourseReviewDashboard';
 import { toLocalISODate } from '../../../utils/dateUtils';
-import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  hasNexusIntegration,
+  extractResourceNexusProjectIds,
+  getNexusAccessMode,
+  getNexusMentoriaTabLabel,
+  isNexusMentoriaTabVisible
+} from '../../../services/nexusService';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from '../../../services/nexusAccessService';
+import { checkUserHasFreePass } from '@/utils/freePassUtils';
 import {
   NexusTriggerButton,
   NexusFullscreenOverlay
 } from '../../../components/student/nexus/NexusFullscreenOverlay';
+import { NexusUpsellVslModal } from '../../../components/student/nexus/NexusUpsellVslModal';
+import { ExpiredTurmaNexusBanner } from '../../../components/student/nexus/ExpiredTurmaNexusBanner';
+import { StudentMentoriaTabView } from '../../../components/student/nexus/StudentMentoriaTabView';
 
 const computePendingDailyItemsCount = (
   events: ClassScheduleEvent[],
@@ -57,16 +71,61 @@ export const StudentPresentialDetails: React.FC = () => {
   const { setCurrentProduct } = useStudyContext();
   const moduleIdParam = searchParams.get('module');
   
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
   const [currentClass, setCurrentClass] = useState<Class | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'TEACHING' | 'DAILY_GOALS' | 'SCHEDULE' | 'PLANNING' | 'LIVE' | 'SIMULADOS' |
+    'TEACHING' | 'MENTORIA' | 'DAILY_GOALS' | 'SCHEDULE' | 'PLANNING' | 'LIVE' | 'SIMULADOS' |
     'LINKED_COURSE' | 'LINKED_COURSE_MODULES' | 'LINKED_COURSE_EDITAL' | 'LINKED_COURSE_LIVE'
   >('TEACHING');
   const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
+  const [isNexusUpsellModalOpen, setIsNexusUpsellModalOpen] = useState(false);
+  const [hasFreePass, setHasFreePass] = useState(false);
+  const [activeCrossProjectIds, setActiveCrossProjectIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [classLiveEvents, setClassLiveEvents] = useState<LiveEvent[]>([]);
   const [focusTopicId, setFocusTopicId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const resolveAccessContext = async () => {
+      if (!userData) {
+        if (active) {
+          setHasFreePass(false);
+          setActiveCrossProjectIds([]);
+        }
+        return;
+      }
+      const [fp, crossIds] = await Promise.all([
+        checkUserHasFreePass(
+          { uid: userData.uid, role: userData.role, email: userData.email, access: userData.access },
+          userData
+        ).catch(() => false),
+        getUserActiveCrossNexusProjectIds(userData).catch(() => [] as number[])
+      ]);
+      if (active) {
+        setHasFreePass(fp);
+        setActiveCrossProjectIds(crossIds);
+      }
+    };
+    resolveAccessContext();
+    return () => {
+      active = false;
+    };
+  }, [userData]);
+
+  const accessResult = React.useMemo(
+    () =>
+      checkResourceAndNexusAccess(userData, currentClass, {
+        resourceType: 'presential_class',
+        hasFreePass,
+        activeCrossProjectIds
+      }),
+    [userData, currentClass, hasFreePass, activeCrossProjectIds]
+  );
+
+  const isTurmaExpiredNexusOnly = accessResult.isNexusOnlyAccess;
+  const expiredTurmaNotice =
+    'Seu acesso às aulas desta turma expirou. Renove para desbloquear os módulos — seu Assistente Nexus continua ativo!';
 
   // Handler para Navegação via Review
   const handleReviewNow = (disciplineId: string, topicId: string) => {
@@ -186,8 +245,16 @@ export const StudentPresentialDetails: React.FC = () => {
       icon: React.ComponentType<{ size?: number; className?: string }>;
       show: boolean;
       badge?: number;
+      locked?: boolean;
     }> = [
       { id: 'TEACHING', label: 'ÁREA DE ENSINO', icon: GraduationCap, show: hasModules },
+      {
+        id: 'MENTORIA',
+        label: getNexusMentoriaTabLabel(currentClass),
+        icon: Sparkles,
+        show: isNexusMentoriaTabVisible(currentClass),
+        locked: !accessResult.acessoNexusAtivo
+      },
       { id: 'DAILY_GOALS', label: 'METAS DE HOJE', icon: Target, show: showDailyAndSchedule, badge: dailyBadgeCount },
       { id: 'SCHEDULE', label: 'CRONOGRAMA', icon: Calendar, show: showDailyAndSchedule },
       { id: 'PLANNING', label: 'PLANEJAMENTO PEDAGÓGICO', icon: BookOpen, show: hasPlanning },
@@ -234,7 +301,7 @@ export const StudentPresentialDetails: React.FC = () => {
     }
 
     return list.filter(tab => tab.show);
-  }, [hasModules, hasSchedule, hasGuidedMetas, dailyBadgeCount, hasPlanning, classLiveEvents, currentClass]);
+  }, [hasModules, hasSchedule, hasGuidedMetas, dailyBadgeCount, hasPlanning, classLiveEvents, currentClass, accessResult.acessoNexusAtivo]);
 
   useEffect(() => {
     const fetchClass = async () => {
@@ -274,7 +341,14 @@ export const StudentPresentialDetails: React.FC = () => {
             let currentLinkedCourseSharedTabs = data.linkedCourseSharedTabs;
             let currentIsGuidedStudyEnabled = data.isGuidedStudyEnabled;
             let currentAcessoNexus = data.acesso_nexus;
-            let currentNexusProjetosIds = data.nexus_projetos_ids;
+            let currentNexusProjetosIds = extractResourceNexusProjectIds(data);
+            let currentTurmaSimuladosNexusId = data.turma_simulados_nexus_id;
+            let currentNexusAccessMode = data.nexusAccessMode;
+            let currentNexusUpsellProductId = data.nexusUpsellProductId;
+            let currentNexusExcludeFromFreePass = data.nexusExcludeFromFreePass;
+            let currentNexusVslPandaUrl = data.nexusVslPandaUrl;
+            let currentMentoriaTabEnabled = data.mentoriaTabEnabled;
+            let currentMentoriaTabName = data.mentoriaTabName;
 
             // Inheritance Logic: Fallback to master class if child is empty
             if (data.masterClassId) {
@@ -348,7 +422,14 @@ export const StudentPresentialDetails: React.FC = () => {
                   // Assistente NEXUS inheritance (only when not explicitly configured on child class)
                   if (needsNexus && masterData.acesso_nexus === true) {
                     currentAcessoNexus = masterData.acesso_nexus;
-                    currentNexusProjetosIds = masterData.nexus_projetos_ids;
+                    currentNexusProjetosIds = extractResourceNexusProjectIds(masterData);
+                    currentTurmaSimuladosNexusId = masterData.turma_simulados_nexus_id;
+                    currentNexusAccessMode = masterData.nexusAccessMode;
+                    currentNexusUpsellProductId = masterData.nexusUpsellProductId;
+                    currentNexusExcludeFromFreePass = masterData.nexusExcludeFromFreePass;
+                    currentNexusVslPandaUrl = masterData.nexusVslPandaUrl;
+                    currentMentoriaTabEnabled = masterData.mentoriaTabEnabled;
+                    currentMentoriaTabName = masterData.mentoriaTabName;
                   }
                 }
               }
@@ -363,7 +444,15 @@ export const StudentPresentialDetails: React.FC = () => {
               linkedCourseTabLabel: currentLinkedCourseTabLabel,
               linkedCourseSharedTabs: currentLinkedCourseSharedTabs,
               acesso_nexus: currentAcessoNexus,
-              nexus_projetos_ids: currentNexusProjetosIds
+              nexus_projetos_ids: currentNexusProjetosIds,
+              nexusProjectIds: currentNexusProjetosIds,
+              turma_simulados_nexus_id: currentTurmaSimuladosNexusId,
+              nexusAccessMode: currentNexusAccessMode,
+              nexusUpsellProductId: currentNexusUpsellProductId,
+              nexusExcludeFromFreePass: currentNexusExcludeFromFreePass,
+              nexusVslPandaUrl: currentNexusVslPandaUrl,
+              mentoriaTabEnabled: currentMentoriaTabEnabled,
+              mentoriaTabName: currentMentoriaTabName
             };
 
             setCurrentClass(updatedClass);
@@ -413,6 +502,7 @@ export const StudentPresentialDetails: React.FC = () => {
 
             const availableIds = [
               ...(hModules ? ['TEACHING'] : []),
+              ...(isNexusMentoriaTabVisible(updatedClass) ? ['MENTORIA'] : []),
               ...(hDailyAndSchedule ? ['DAILY_GOALS', 'SCHEDULE'] : []),
               ...(hPlanning ? ['PLANNING'] : []),
               ...(hLive ? ['LIVE'] : []),
@@ -488,12 +578,14 @@ export const StudentPresentialDetails: React.FC = () => {
       setActiveTab('SIMULADOS');
     } else if (tabParam === 'LIVE') {
       setActiveTab('LIVE');
+    } else if (tabParam === 'MENTORIA') {
+      setActiveTab('MENTORIA');
     }
   }, [searchParams]);
 
   // Deep Linking: Auto-select module (either in Teaching or in Linked Course, including its Block) when loaded
   useEffect(() => {
-    if (!moduleIdParam) return;
+    if (!moduleIdParam || isTurmaExpiredNexusOnly) return;
 
     const teachingMod = modules.find((m) => m.id === moduleIdParam);
     if (teachingMod) {
@@ -515,7 +607,7 @@ export const StudentPresentialDetails: React.FC = () => {
         setSelectedLinkedModule(linkedMod);
       }
     }
-  }, [moduleIdParam, modules, linkedCourseModules, activeTab, selectedModule, selectedLinkedModule]);
+  }, [moduleIdParam, modules, linkedCourseModules, activeTab, selectedModule, selectedLinkedModule, isTurmaExpiredNexusOnly]);
 
   if (loading) {
     return (
@@ -622,6 +714,7 @@ export const StudentPresentialDetails: React.FC = () => {
                 >
                   <tab.icon size={18} />
                   <span>{tab.label}</span>
+                  {tab.locked && <Lock size={13} className="text-zinc-400 shrink-0" />}
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
                     <span
                       className={`ml-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums leading-none border ${
@@ -637,8 +730,17 @@ export const StudentPresentialDetails: React.FC = () => {
               ))}
             </div>
 
-            {hasNexusIntegration(currentClass) && (
-              <NexusTriggerButton onClick={() => setIsNexusOverlayOpen(true)} />
+            {hasNexusIntegration(currentClass) && (accessResult.acessoNexusAtivo || accessResult.isNexusUpsellLocked) && (
+              <NexusTriggerButton
+                locked={!accessResult.acessoNexusAtivo}
+                onClick={() => {
+                  if (accessResult.acessoNexusAtivo) {
+                    setIsNexusOverlayOpen(true);
+                  } else {
+                    setIsNexusUpsellModalOpen(true);
+                  }
+                }}
+              />
             )}
           </div>
 
@@ -656,7 +758,7 @@ export const StudentPresentialDetails: React.FC = () => {
                 >
                   {tabs.map((tab) => (
                     <option key={tab.id} value={tab.id}>
-                      {tab.label}{typeof tab.badge === 'number' && tab.badge > 0 ? ` (${tab.badge})` : ''}
+                      {tab.label}{tab.locked ? ' (Exclusivo Nexus)' : ''}{typeof tab.badge === 'number' && tab.badge > 0 ? ` (${tab.badge})` : ''}
                     </option>
                   ))}
                 </select>
@@ -666,9 +768,16 @@ export const StudentPresentialDetails: React.FC = () => {
               </div>
             )}
 
-            {hasNexusIntegration(currentClass) && (
+            {hasNexusIntegration(currentClass) && (accessResult.acessoNexusAtivo || accessResult.isNexusUpsellLocked) && (
               <NexusTriggerButton
-                onClick={() => setIsNexusOverlayOpen(true)}
+                locked={!accessResult.acessoNexusAtivo}
+                onClick={() => {
+                  if (accessResult.acessoNexusAtivo) {
+                    setIsNexusOverlayOpen(true);
+                  } else {
+                    setIsNexusUpsellModalOpen(true);
+                  }
+                }}
                 className="w-full max-w-[300px]"
               />
             )}
@@ -678,8 +787,18 @@ export const StudentPresentialDetails: React.FC = () => {
 
       {/* --- ÁREA DE CONTEÚDO --- */}
       <div className="max-w-7xl mx-auto px-4 mt-6 md:mt-8">
+        {/* AVISO DE TURMA EXPIRADA COM ASSISTENTE NEXUS ATIVO */}
+        {isTurmaExpiredNexusOnly && (
+          <div className="mb-8">
+            <ExpiredTurmaNexusBanner
+              resourceTitle={currentClass.name}
+              onOpenNexus={() => setIsNexusOverlayOpen(true)}
+            />
+          </div>
+        )}
+
         {/* DASHBOARD DE REVISÕES COPIADO DO CURSO ONLINE SE O EDITAL VERTICALIZADO ESTIVER ATIVO */}
-        {currentClass?.linkedCourseId && currentClass?.linkedCourseSharedTabs?.edital?.enabled && (
+        {!isTurmaExpiredNexusOnly && currentClass?.linkedCourseId && currentClass?.linkedCourseSharedTabs?.edital?.enabled && (
           <div className="mb-8">
             <CourseReviewDashboard 
               courseId={currentClass.linkedCourseId} 
@@ -689,7 +808,7 @@ export const StudentPresentialDetails: React.FC = () => {
         )}
 
         {activeTab === 'TEACHING' && (
-          selectedModule ? (
+          selectedModule && !isTurmaExpiredNexusOnly ? (
             <CoursePlayer 
               course={fakeCourse} 
               module={selectedModule} 
@@ -716,7 +835,13 @@ export const StudentPresentialDetails: React.FC = () => {
                   sections={teachingSections}
                   selectedGroupId={selectedTeachingGroupId}
                   onSelectGroup={setSelectedTeachingGroupId}
-                  onSelectModule={setSelectedModule}
+                  onSelectModule={(mod) => {
+                    if (!isTurmaExpiredNexusOnly) {
+                      setSelectedModule(mod);
+                    }
+                  }}
+                  isMaintenance={isTurmaExpiredNexusOnly}
+                  maintenanceMessage={isTurmaExpiredNexusOnly ? expiredTurmaNotice : undefined}
                   emptyMessage="Nenhum módulo disponível para esta turma."
                 />
               </div>
@@ -724,8 +849,23 @@ export const StudentPresentialDetails: React.FC = () => {
           )
         )}
 
+        {activeTab === 'MENTORIA' && isNexusMentoriaTabVisible(currentClass) && (
+          <StudentMentoriaTabView
+            resourceType="presential_class"
+            resourceId={currentClass.id}
+            fallbackResourceId={currentClass.masterClassId}
+            resourceTitle={currentClass.name}
+            resourceCoverUrl={currentClass.coverImage}
+            tabName={currentClass.mentoriaTabName}
+            acessoNexusAtivo={accessResult.acessoNexusAtivo}
+            nexusAccessMode={getNexusAccessMode(currentClass)}
+            nexusUpsellProductId={currentClass.nexusUpsellProductId}
+            onOpenUpsellModal={() => setIsNexusUpsellModalOpen(true)}
+          />
+        )}
+
         {(activeTab === 'LINKED_COURSE' || activeTab === 'LINKED_COURSE_MODULES') && currentClass?.linkedCourseId && (
-          selectedLinkedModule ? (
+          selectedLinkedModule && !isTurmaExpiredNexusOnly ? (
             <CoursePlayer 
               course={linkedCourse!} 
               module={selectedLinkedModule} 
@@ -752,9 +892,17 @@ export const StudentPresentialDetails: React.FC = () => {
                   sections={linkedCourseSections}
                   selectedGroupId={selectedLinkedGroupId}
                   onSelectGroup={setSelectedLinkedGroupId}
-                  onSelectModule={setSelectedLinkedModule}
-                  isMaintenance={isLinkedCourseMaintenance}
-                  maintenanceMessage={linkedCourse?.maintenanceMode?.message}
+                  onSelectModule={(mod) => {
+                    if (!isTurmaExpiredNexusOnly) {
+                      setSelectedLinkedModule(mod);
+                    }
+                  }}
+                  isMaintenance={isTurmaExpiredNexusOnly || isLinkedCourseMaintenance}
+                  maintenanceMessage={
+                    isTurmaExpiredNexusOnly
+                      ? expiredTurmaNotice
+                      : linkedCourse?.maintenanceMode?.message
+                  }
                   emptyMessage="Nenhum módulo ou bloco disponível para este curso."
                 />
               </div>
@@ -763,34 +911,194 @@ export const StudentPresentialDetails: React.FC = () => {
         )}
 
         {activeTab === 'LINKED_COURSE_EDITAL' && currentClass?.linkedCourseId && (
-          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <h3 className="text-xl font-semibold text-gray-200 flex items-center">
-              <ListTree className="mr-2 text-red-500" />
-              {currentClass?.linkedCourseSharedTabs?.edital?.label || 'Edital Verticalizado'}
-            </h3>
-            <StudentCourseEdital 
-              courseId={currentClass.linkedCourseId}
-              focusTopicId={focusTopicId}
-              isMaintenance={linkedCourse?.maintenanceMode?.enabled && !linkedCourse?.maintenanceMode?.whitelistedUsers?.includes(currentUser?.email || '')}
-              maintenanceMessage={linkedCourse?.maintenanceMode?.message}
-            />
-          </div>
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Conteúdo da Turma Bloqueado</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <h3 className="text-xl font-semibold text-gray-200 flex items-center">
+                <ListTree className="mr-2 text-red-500" />
+                {currentClass?.linkedCourseSharedTabs?.edital?.label || 'Edital Verticalizado'}
+              </h3>
+              <StudentCourseEdital 
+                courseId={currentClass.linkedCourseId}
+                focusTopicId={focusTopicId}
+                isMaintenance={linkedCourse?.maintenanceMode?.enabled && !linkedCourse?.maintenanceMode?.whitelistedUsers?.includes(currentUser?.email || '')}
+                maintenanceMessage={linkedCourse?.maintenanceMode?.message}
+              />
+            </div>
+          )
         )}
 
         {activeTab === 'LINKED_COURSE_LIVE' && currentClass?.linkedCourseId && (
-          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <h3 className="text-xl font-semibold text-gray-200 flex items-center">
-              <Radio className="mr-2 text-red-500" />
-              {currentClass?.linkedCourseSharedTabs?.live?.label || 'Eventos ao Vivo'}
-            </h3>
-            
-            {linkedCourseLiveEvents.length === 0 ? (
-              <div className="p-8 text-center bg-gray-900/50 rounded-xl border border-gray-800 text-gray-500">
-                Nenhum evento ao vivo programado para este curso vinculado.
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
               </div>
-            ) : (
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Conteúdo da Turma Bloqueado</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <h3 className="text-xl font-semibold text-gray-200 flex items-center">
+                <Radio className="mr-2 text-red-500" />
+                {currentClass?.linkedCourseSharedTabs?.live?.label || 'Eventos ao Vivo'}
+              </h3>
+              
+              {linkedCourseLiveEvents.length === 0 ? (
+                <div className="p-8 text-center bg-gray-900/50 rounded-xl border border-gray-800 text-gray-500">
+                  Nenhum evento ao vivo programado para este curso vinculado.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {linkedCourseLiveEvents.map((event) => (
+                    <div 
+                      key={event.id} 
+                      className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden flex flex-col group hover:border-zinc-700 transition-colors"
+                    >
+                      {/* Thumbnail */}
+                      <div className="relative aspect-video bg-zinc-800">
+                        {event.thumbnailUrl ? (
+                          <img 
+                            src={event.thumbnailUrl} 
+                            alt={event.title} 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                            <Video size={48} />
+                          </div>
+                        )}
+                        
+                        {/* Status Badge */}
+                        <div className="absolute top-3 right-3">
+                          <span className={`px-3 py-1 rounded-full text-[10px] font-black tracking-widest uppercase shadow-lg ${
+                            event.status === 'live' ? 'bg-red-600 text-white animate-pulse' :
+                            event.status === 'scheduled' ? 'bg-blue-600 text-white' :
+                            'bg-zinc-800 text-zinc-400'
+                          }`}>
+                            {event.status === 'live' ? 'AO VIVO AGORA' : event.status === 'scheduled' ? 'AGENDADO' : 'ENCERRADO'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Content */}
+                      <div className="p-5 flex flex-col flex-1">
+                        <h3 className="text-lg font-bold text-white mb-1 line-clamp-2">{event.title}</h3>
+                        {event.subtitle && (
+                          <p className="text-zinc-400 text-sm mb-4 line-clamp-2">{event.subtitle}</p>
+                        )}
+                        
+                        <div className="mt-auto space-y-2 mb-6">
+                          <div className="flex items-center gap-2 text-zinc-300 text-sm">
+                            <Calendar size={16} className="text-zinc-500" />
+                            <span>{event.eventDate.split('-').reverse().join('/')}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-zinc-300 text-sm">
+                            <Clock size={16} className="text-zinc-500" />
+                            <span>{event.startTime}</span>
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => navigate(`/app/eventos-ao-vivo/sala/${event.id}`)}
+                          className={`w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+                            event.status === 'live' 
+                              ? 'bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-900/20' 
+                              : 'bg-zinc-800 hover:bg-zinc-700 text-white'
+                          }`}
+                        >
+                          {event.status === 'live' ? 'ACESSAR SALA DE TRANSMISSÃO' : 'VER DETALHES DO EVENTO'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        )}
+
+        {activeTab === 'DAILY_GOALS' && (
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Metas da Turma Bloqueadas</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <StudentPresentialDailyGoals
+              classId={currentClass.id}
+              masterClassId={currentClass.masterClassId}
+              linkedSimulatedId={currentClass.linkedSimulatedId}
+              liveEvents={classLiveEvents}
+              onSwitchTab={handleSwitchTab}
+              onProgressUpdated={refreshDailyBadge}
+            />
+          )
+        )}
+
+        {activeTab === 'SCHEDULE' && (
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Cronograma da Turma Bloqueado</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <StudentClassSchedule 
+              classId={currentClass.id} 
+              masterClassId={currentClass.masterClassId}
+              linkedSimulatedId={currentClass.linkedSimulatedId}
+              onSwitchTab={handleSwitchTab}
+              onProgressUpdated={refreshDailyBadge}
+            />
+          )
+        )}
+
+        {activeTab === 'PLANNING' && (
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Planejamento da Turma Bloqueado</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <StudentPedagogicalPlanning 
+              classId={currentClass.id}
+              masterClassId={currentClass.masterClassId}
+              totalMeetings={currentClass.totalMeetings}
+              subjectGroups={currentClass.subjectGroups}
+            />
+          )
+        )}
+
+        {activeTab === 'LIVE' && classLiveEvents.length > 0 && (
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Eventos da Turma Bloqueados</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {linkedCourseLiveEvents.map((event) => (
+                {classLiveEvents.map((event) => (
                   <div 
                     key={event.id} 
                     className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden flex flex-col group hover:border-zinc-700 transition-colors"
@@ -848,136 +1156,61 @@ export const StudentPresentialDetails: React.FC = () => {
                             : 'bg-zinc-800 hover:bg-zinc-700 text-white'
                         }`}
                       >
-                        {event.status === 'live' ? 'ACESSAR SALA DE TRANSMISSÃO' : 'VER DETALHES DO EVENTO'}
+                        {event.status === 'live' ? (
+                          <>
+                            <Play size={18} fill="currentColor" />
+                            ACESSAR SALA DE TRANSMISSÃO
+                          </>
+                        ) : (
+                          'VER DETALHES DO EVENTO'
+                        )}
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'DAILY_GOALS' && (
-          <StudentPresentialDailyGoals
-            classId={currentClass.id}
-            masterClassId={currentClass.masterClassId}
-            linkedSimulatedId={currentClass.linkedSimulatedId}
-            liveEvents={classLiveEvents}
-            onSwitchTab={handleSwitchTab}
-            onProgressUpdated={refreshDailyBadge}
-          />
-        )}
-
-        {activeTab === 'SCHEDULE' && (
-          <StudentClassSchedule 
-            classId={currentClass.id} 
-            masterClassId={currentClass.masterClassId}
-            linkedSimulatedId={currentClass.linkedSimulatedId}
-            onSwitchTab={handleSwitchTab}
-            onProgressUpdated={refreshDailyBadge}
-          />
-        )}
-
-        {activeTab === 'PLANNING' && (
-          <StudentPedagogicalPlanning 
-            classId={currentClass.id}
-            masterClassId={currentClass.masterClassId}
-            totalMeetings={currentClass.totalMeetings}
-            subjectGroups={currentClass.subjectGroups}
-          />
-        )}
-
-        {activeTab === 'LIVE' && classLiveEvents.length > 0 && (
-          <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {classLiveEvents.map((event) => (
-                <div 
-                  key={event.id} 
-                  className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden flex flex-col group hover:border-zinc-700 transition-colors"
-                >
-                  {/* Thumbnail */}
-                  <div className="relative aspect-video bg-zinc-800">
-                    {event.thumbnailUrl ? (
-                      <img 
-                        src={event.thumbnailUrl} 
-                        alt={event.title} 
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                        <Video size={48} />
-                      </div>
-                    )}
-                    
-                    {/* Status Badge */}
-                    <div className="absolute top-3 right-3">
-                      <span className={`px-3 py-1 rounded-full text-[10px] font-black tracking-widest uppercase shadow-lg ${
-                        event.status === 'live' ? 'bg-red-600 text-white animate-pulse' :
-                        event.status === 'scheduled' ? 'bg-blue-600 text-white' :
-                        'bg-zinc-800 text-zinc-400'
-                      }`}>
-                        {event.status === 'live' ? 'AO VIVO AGORA' : event.status === 'scheduled' ? 'AGENDADO' : 'ENCERRADO'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Content */}
-                  <div className="p-5 flex flex-col flex-1">
-                    <h3 className="text-lg font-bold text-white mb-1 line-clamp-2">{event.title}</h3>
-                    {event.subtitle && (
-                      <p className="text-zinc-400 text-sm mb-4 line-clamp-2">{event.subtitle}</p>
-                    )}
-                    
-                    <div className="mt-auto space-y-2 mb-6">
-                      <div className="flex items-center gap-2 text-zinc-300 text-sm">
-                        <Calendar size={16} className="text-zinc-500" />
-                        <span>{event.eventDate.split('-').reverse().join('/')}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-zinc-300 text-sm">
-                        <Clock size={16} className="text-zinc-500" />
-                        <span>{event.startTime}</span>
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() => navigate(`/app/eventos-ao-vivo/sala/${event.id}`)}
-                      className={`w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
-                        event.status === 'live' 
-                          ? 'bg-red-600 hover:bg-red-700 text-white shadow-lg shadow-red-900/20' 
-                          : 'bg-zinc-800 hover:bg-zinc-700 text-white'
-                      }`}
-                    >
-                      {event.status === 'live' ? (
-                        <>
-                          <Play size={18} fill="currentColor" />
-                          ACESSAR SALA DE TRANSMISSÃO
-                        </>
-                      ) : (
-                        'VER DETALHES DO EVENTO'
-                      )}
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
-          </div>
+          )
         )}
 
         {activeTab === 'SIMULADOS' && currentClass?.linkedSimulatedId && (
-          <LinkedSimulatedView simulatedId={currentClass.linkedSimulatedId} />
+          isTurmaExpiredNexusOnly ? (
+            <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                <Lock size={22} />
+              </div>
+              <h4 className="text-base font-bold text-white uppercase tracking-tight">Simulados da Turma Bloqueados</h4>
+              <p className="text-sm text-zinc-400 max-w-lg">{expiredTurmaNotice}</p>
+            </div>
+          ) : (
+            <LinkedSimulatedView simulatedId={currentClass.linkedSimulatedId} />
+          )
         )}
       </div>
 
       {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS (PRESERVADO EM MEMÓRIA APÓS 1ª ABERTURA) */}
-      {hasNexusIntegration(currentClass) && (
+      {hasNexusIntegration(currentClass) && accessResult.acessoNexusAtivo && (
         <NexusFullscreenOverlay
           isOpen={isNexusOverlayOpen}
           onClose={() => setIsNexusOverlayOpen(false)}
           resourceTitle={currentClass.name}
-          projectIds={normalizeNexusProjectIds(currentClass.nexus_projetos_ids)}
+          projectIds={extractResourceNexusProjectIds(currentClass)}
           minimizeLabel="Minimizar / Voltar ao Curso"
+        />
+      )}
+
+      {/* MODAL CINEMATOGRÁFICO DE VSL (PANDA VIDEO) + UPSELL PAGAR.ME */}
+      {hasNexusIntegration(currentClass) && accessResult.isNexusUpsellLocked && (
+        <NexusUpsellVslModal
+          isOpen={isNexusUpsellModalOpen}
+          onClose={() => setIsNexusUpsellModalOpen(false)}
+          resourceTitle={currentClass.name}
+          vslPandaUrl={currentClass.nexusVslPandaUrl}
+          upsellProductId={currentClass.nexusUpsellProductId}
+          onUnlocked={() => {
+            setIsNexusUpsellModalOpen(false);
+            setIsNexusOverlayOpen(true);
+          }}
         />
       )}
     </div>

@@ -16,6 +16,9 @@ interface StudentCourseModulesCatalogProps {
   isMaintenance?: boolean;
   maintenanceMessage?: string;
   emptyMessage?: string;
+  lockedClickable?: boolean;
+  lockedLabel?: string;
+  onLockedItemClick?: () => void;
 }
 
 export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogProps> = ({
@@ -27,7 +30,10 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
   onSelectModule,
   isMaintenance = false,
   maintenanceMessage,
-  emptyMessage = 'Nenhum módulo ou bloco disponível neste curso.'
+  emptyMessage = 'Nenhum módulo ou bloco disponível neste curso.',
+  lockedClickable = false,
+  lockedLabel,
+  onLockedItemClick,
 }) => {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
@@ -105,6 +111,9 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
                 module={module}
                 onClick={handleLockedOrSelectModule}
                 isLocked={isMaintenance}
+                lockedClickable={lockedClickable}
+                lockedLabel={lockedLabel}
+                onLockedClick={onLockedItemClick ? () => onLockedItemClick() : undefined}
               />
             ))}
           </div>
@@ -166,6 +175,9 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
                 moduleCount={item.moduleCount}
                 onClick={handleLockedOrSelectGroup}
                 isMaintenanceLocked={isMaintenance}
+                lockedClickable={lockedClickable}
+                lockedLabel={lockedLabel}
+                onLockedClick={onLockedItemClick ? () => onLockedItemClick() : undefined}
               />
             );
           }
@@ -175,6 +187,9 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
               module={item.module}
               onClick={handleLockedOrSelectModule}
               isLocked={isMaintenance}
+              lockedClickable={lockedClickable}
+              lockedLabel={lockedLabel}
+              onLockedClick={onLockedItemClick ? () => onLockedItemClick() : undefined}
             />
           );
         })}
@@ -211,6 +226,9 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
                 moduleCount={item.moduleCount}
                 onClick={handleLockedOrSelectGroup}
                 isMaintenanceLocked={isMaintenance}
+                lockedClickable={lockedClickable}
+                lockedLabel={lockedLabel}
+                onLockedClick={onLockedItemClick ? () => onLockedItemClick() : undefined}
               />
             );
           }
@@ -220,6 +238,9 @@ export const StudentCourseModulesCatalog: React.FC<StudentCourseModulesCatalogPr
               module={item.module}
               onClick={handleLockedOrSelectModule}
               isLocked={isMaintenance}
+              lockedClickable={lockedClickable}
+              lockedLabel={lockedLabel}
+              onLockedClick={onLockedItemClick ? () => onLockedItemClick() : undefined}
             />
           );
         })}

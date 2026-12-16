@@ -9,7 +9,16 @@ import { Mentor } from '../../types/chat';
 import { courseService } from '../../services/courseService';
 import { OnlineCourse } from '../../types/course';
 import { NexusIntegrationFields } from './nexus/NexusIntegrationFields';
-import { normalizeNexusProjectIds } from '../../services/nexusService';
+import { MentoriaTabConfigCard } from './nexus/MentoriaTabConfigCard';
+import {
+  DEFAULT_NEXUS_MENTORIA_TAB_NAME,
+  NexusAccessMode,
+  extractResourceNexusProjectIds,
+  getNexusAccessMode,
+  getNexusMentoriaTabLabel,
+  normalizeNexusResourceFields,
+} from '../../services/nexusService';
+import { resolvePandaEmbedUrl } from '../../utils/pandaUtils';
 
 interface PlanFormProps {
   isOpen: boolean;
@@ -40,7 +49,13 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
     unlockDate: '',
     acesso_nexus: false,
     nexus_projetos_ids: [] as number[],
-    turma_simulados_nexus_id: null as string | null
+    turma_simulados_nexus_id: null as string | null,
+    nexusAccessMode: 'included' as NexusAccessMode,
+    nexusUpsellProductId: null as string | null,
+    nexusExcludeFromFreePass: false,
+    nexusVslPandaUrl: '' as string | null,
+    mentoriaTabEnabled: false,
+    mentoriaTabName: DEFAULT_NEXUS_MENTORIA_TAB_NAME
   });
   
   // Estado para lidar com upload
@@ -83,8 +98,14 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         isBlocked: !!planToEdit.isBlocked,
         unlockDate: planToEdit.unlockDate || '',
         acesso_nexus: Boolean(planToEdit.acesso_nexus),
-        nexus_projetos_ids: normalizeNexusProjectIds(planToEdit.nexus_projetos_ids),
-        turma_simulados_nexus_id: planToEdit.turma_simulados_nexus_id || null
+        nexus_projetos_ids: extractResourceNexusProjectIds(planToEdit),
+        turma_simulados_nexus_id: planToEdit.turma_simulados_nexus_id || null,
+        nexusAccessMode: getNexusAccessMode(planToEdit),
+        nexusUpsellProductId: planToEdit.nexusUpsellProductId || null,
+        nexusExcludeFromFreePass: Boolean(planToEdit.nexusExcludeFromFreePass),
+        nexusVslPandaUrl: planToEdit.nexusVslPandaUrl || '',
+        mentoriaTabEnabled: Boolean(planToEdit.acesso_nexus && planToEdit.mentoriaTabEnabled),
+        mentoriaTabName: planToEdit.mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME
       });
       setPreviewUrl(planToEdit.imageUrl);
       setSelectedFile(null);
@@ -108,7 +129,13 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         unlockDate: '',
         acesso_nexus: false,
         nexus_projetos_ids: [],
-        turma_simulados_nexus_id: null
+        turma_simulados_nexus_id: null,
+        nexusAccessMode: 'included',
+        nexusUpsellProductId: null,
+        nexusExcludeFromFreePass: false,
+        nexusVslPandaUrl: '',
+        mentoriaTabEnabled: false,
+        mentoriaTabName: DEFAULT_NEXUS_MENTORIA_TAB_NAME
       });
       setPreviewUrl('');
       setSelectedFile(null);
@@ -168,17 +195,23 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         finalImageUrl = await uploadPlanImage(selectedFile);
       }
 
+      if (
+        formData.acesso_nexus &&
+        getNexusAccessMode(formData) === 'upsell' &&
+        formData.nexusVslPandaUrl?.trim() &&
+        !resolvePandaEmbedUrl(formData.nexusVslPandaUrl).isValid
+      ) {
+        toast.error('Informe uma URL HTTPS válida do Panda Video ou um ID válido para a VSL do Assistente Nexus.');
+        setLoading(false);
+        return;
+      }
+
+      const normalizedNexus = normalizeNexusResourceFields(formData);
+
       const planData = {
         ...formData,
         imageUrl: finalImageUrl,
-        acesso_nexus: Boolean(formData.acesso_nexus),
-        nexus_projetos_ids: formData.acesso_nexus
-          ? normalizeNexusProjectIds(formData.nexus_projetos_ids)
-          : [],
-        turma_simulados_nexus_id:
-          formData.acesso_nexus && formData.turma_simulados_nexus_id
-            ? formData.turma_simulados_nexus_id
-            : null
+        ...normalizedNexus
       };
 
       if (planToEdit && planToEdit.id) {
@@ -611,14 +644,43 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
             acessoNexus={formData.acesso_nexus}
             nexusProjetosIds={formData.nexus_projetos_ids}
             turmaSimuladosNexusId={formData.turma_simulados_nexus_id}
+            nexusAccessMode={formData.nexusAccessMode}
+            nexusUpsellProductId={formData.nexusUpsellProductId}
+            nexusExcludeFromFreePass={formData.nexusExcludeFromFreePass}
+            nexusVslPandaUrl={formData.nexusVslPandaUrl}
             simulatedClasses={simClasses}
             onChange={(nexusUpdates) =>
               setFormData((prev) => ({
                 ...prev,
                 ...nexusUpdates,
+                ...(nexusUpdates.acesso_nexus === false ? { mentoriaTabEnabled: false } : {}),
               }))
             }
           />
+
+          {/* VISIBILIDADE DAS ABAS NATIVAS — ABA MENTORIA NEXUS */}
+          <div className="bg-[#0C0D10] p-4 rounded-xl border border-white/[0.08] space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="z-kicker">VISIBILIDADE DAS ABAS NATIVAS — MENTORIA NEXUS</span>
+              {formData.acesso_nexus && formData.mentoriaTabEnabled && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-emerald-300 text-[9px] font-bold uppercase tracking-wider">
+                  Prévia: {getNexusMentoriaTabLabel(formData)}
+                </span>
+              )}
+            </div>
+            <MentoriaTabConfigCard
+              acessoNexus={Boolean(formData.acesso_nexus)}
+              enabled={Boolean(formData.mentoriaTabEnabled)}
+              tabName={formData.mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME}
+              onChange={(updates) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  ...updates,
+                }))
+              }
+              compact
+            />
+          </div>
 
           {/* SEGURANÇA E FREE PASS */}
           <div className="bg-[#1a1d24] p-4 rounded-xl border border-zinc-800 space-y-4">

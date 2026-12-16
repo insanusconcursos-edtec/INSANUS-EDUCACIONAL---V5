@@ -6,21 +6,22 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { planService } from '../../services/planService';
+import { StudentPlan } from '../../services/studentService';
 import { userService } from '../../services/userService';
-import { Plan } from '../../types/plan';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   shouldBypassPlanRoutineOnboarding,
   getDefaultPlanLandingPath
 } from '../../utils/planNavigation';
+import { isNexusMentoriaTabVisible } from '../../services/nexusService';
 
 export const PlanSelectionPage: React.FC = () => {
   const { currentUser, userData, refreshUserData } = useAuth();
   const navigate = useNavigate();
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const [plans, setPlans] = useState<StudentPlan[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<StudentPlan | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
 
   useEffect(() => {
@@ -42,7 +43,7 @@ export const PlanSelectionPage: React.FC = () => {
     loadPlans();
   }, [currentUser]);
 
-  const handleSelectPlan = (plan: Plan) => {
+  const handleSelectPlan = (plan: StudentPlan) => {
     setSelectedPlan(plan);
     setIsConfirming(true);
   };
@@ -57,6 +58,15 @@ export const PlanSelectionPage: React.FC = () => {
       
       toast.success(`Plano "${selectedPlan.title}" ativado com sucesso!`);
       setIsConfirming(false);
+
+      if (selectedPlan.isNexusOnlyAccess) {
+        navigate(
+          isNexusMentoriaTabVisible(selectedPlan)
+            ? '/app/dashboard?tab=nexus_mentoria'
+            : '/app/dashboard'
+        );
+        return;
+      }
       
       // Check if routine is empty (only redirect to mentorship if native routine onboarding applies)
       const routine = userData?.routine || {};
@@ -129,13 +139,37 @@ export const PlanSelectionPage: React.FC = () => {
             >
               {/* Poster Image Card */}
               <div 
-                onClick={() => userData?.activePlanId !== plan.id && handleSelectPlan(plan)}
+                onClick={() => {
+                  if (userData?.activePlanId === plan.id) {
+                    if (plan.isNexusOnlyAccess) {
+                      navigate(
+                        isNexusMentoriaTabVisible(plan)
+                          ? '/app/dashboard?tab=nexus_mentoria'
+                          : '/app/dashboard'
+                      );
+                    } else {
+                      navigate(getDefaultPlanLandingPath(plan));
+                    }
+                  } else {
+                    handleSelectPlan(plan);
+                  }
+                }}
                 className={`group relative aspect-square overflow-hidden rounded-2xl md:rounded-3xl transition-all duration-700 cursor-pointer shadow-2xl bg-black shrink-0 ${
                   userData?.activePlanId === plan.id 
                     ? 'ring-4 ring-red-600 ring-offset-4 ring-offset-black scale-[0.98]' 
                     : 'hover:scale-105 hover:shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-0 hover:z-10'
                 }`}
               >
+                {/* Badge discreto em vidro fosco quando o plano expirou mas o Assistente Nexus segue ativo */}
+                {plan.isNexusOnlyAccess && (
+                  <div className="absolute top-4 left-4 z-20 pointer-events-none">
+                    <span className="inline-flex items-center gap-1.5 bg-black/70 backdrop-blur-md border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold uppercase tracking-[0.1em] px-2.5 py-1 rounded-md shadow-lg">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      NEXUS ATIVO
+                    </span>
+                  </div>
+                )}
+
                 {/* Poster Image */}
                 <img 
                   src={plan.imageUrl || 'https://images.unsplash.com/photo-1544377193-33dcf4d68fb5?q=80&w=1000&auto=format&fit=crop'}

@@ -100,7 +100,14 @@ export interface OnlineCourse {
   // --- INTEGRAÇÃO ASSISTENTE NEXUS ---
   acesso_nexus?: boolean;
   nexus_projetos_ids?: number[];
+  nexusProjectIds?: number[];
   turma_simulados_nexus_id?: string | null;
+  nexusAccessMode?: 'included' | 'upsell';
+  nexusUpsellProductId?: string | null;
+  nexusExcludeFromFreePass?: boolean;
+  nexusVslPandaUrl?: string | null;
+  mentoriaTabEnabled?: boolean;
+  mentoriaTabName?: string;
 }
 
 // --- NOVO: Interface da Sessão / Linha Temática (Organizador de Linhas) ---
@@ -244,7 +251,14 @@ export interface CourseFormData {
   // Integração Assistente NEXUS
   acesso_nexus?: boolean;
   nexus_projetos_ids?: number[];
+  nexusProjectIds?: number[];
   turma_simulados_nexus_id?: string | null;
+  nexusAccessMode?: 'included' | 'upsell';
+  nexusUpsellProductId?: string | null;
+  nexusExcludeFromFreePass?: boolean;
+  nexusVslPandaUrl?: string | null;
+  mentoriaTabEnabled?: boolean;
+  mentoriaTabName?: string;
 }
 
 // --- NOVO: Tipos de Conteúdo ---

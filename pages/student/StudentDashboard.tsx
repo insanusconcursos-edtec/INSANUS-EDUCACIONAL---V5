@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { 
   LayoutDashboard, Coffee, Loader2, 
-  RefreshCw, CheckCircle2, Clock, X, Check, Trophy, PlusCircle, PlayCircle
+  RefreshCw, CheckCircle2, Clock, X, Check, Trophy, PlusCircle, PlayCircle, Lock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { StudentGoalCard, StudentGoal } from '../../components/student/StudentGoalCard';
@@ -45,11 +45,20 @@ import { Plan } from '../../types/plan';
 import {
   shouldBypassPlanRoutineOnboarding,
   getPresentialKeyFromQueryTab,
-  getDefaultPlanLandingPath
+  getDefaultPlanLandingPath,
+  isNexusMentoriaPrimaryPlan
 } from '../../utils/planNavigation';
 import { toPlainObject } from '../../services/firestoreUtils';
 import { subscribeToAnnouncements, Announcement } from '../../services/announcementService';
 import { AnnouncementPopUp } from '../../components/student/announcements/AnnouncementPopUp';
+import { checkUserHasFreePass } from '@/utils/freePassUtils';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from '../../services/nexusAccessService';
+import { getNexusAccessMode, isNexusMentoriaTabVisible } from '../../services/nexusService';
+import { ExpiredTurmaNexusBanner } from '../../components/student/nexus/ExpiredTurmaNexusBanner';
+import { StudentMentoriaTabView } from '../../components/student/nexus/StudentMentoriaTabView';
 
 const LinkedCourseTabContent: React.FC<{ courseId: string; onBack: () => void }> = ({ courseId, onBack }) => {
   const [course, setCourse] = useState<any>(null);
@@ -141,14 +150,45 @@ const StudentDashboard: React.FC = () => {
   const [fullPlanData, setFullPlanData] = useState<any>(cachedData?.fullPlanData || null);
   const [livePlanConfig, setLivePlanConfig] = useState<Plan | null>(null);
   const [livePlanLoadedForId, setLivePlanLoadedForId] = useState<string | null>(null);
+  const [hasFreePass, setHasFreePass] = useState(false);
+  const [activeCrossProjectIds, setActiveCrossProjectIds] = useState<number[]>([]);
   const [metaLookup, setMetaLookup] = useState<Record<string, Meta>>(cachedData?.metaLookup || {});
   const [isEdictLoading, setIsEdictLoading] = useState(false);
   const [pendingTopicReview, setPendingTopicReview] = useState<any>(null);
   const [activeAnnouncement, setActiveAnnouncement] = useState<Announcement | null>(null);
   const [topicCompletionPayload, setTopicCompletionPayload] = useState<any>(null);
   const hasAutoRedirectedRef = React.useRef(false); // NOVO: Controle de Redirecionamento Onboarding
+  const autoLandedNexusMentoriaPlanRef = React.useRef<string | null>(null);
   const closedTopicModalsRef = React.useRef<Set<string>>(new Set());
   const prefetchPromiseRef = React.useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const resolveAccessContext = async () => {
+      if (!userData) {
+        if (active) {
+          setHasFreePass(false);
+          setActiveCrossProjectIds([]);
+        }
+        return;
+      }
+      const [fp, crossIds] = await Promise.all([
+        checkUserHasFreePass(
+          { uid: userData.uid, role: userData.role, email: userData.email, access: userData.access },
+          userData
+        ).catch(() => false),
+        getUserActiveCrossNexusProjectIds(userData).catch(() => [] as number[])
+      ]);
+      if (active) {
+        setHasFreePass(fp);
+        setActiveCrossProjectIds(crossIds);
+      }
+    };
+    resolveAccessContext();
+    return () => {
+      active = false;
+    };
+  }, [userData]);
 
   // Listener leve e em tempo real das configurações de abas/presencial do Plano ativo
   useEffect(() => {
@@ -171,6 +211,18 @@ const StudentDashboard: React.FC = () => {
     return () => unsub();
   }, [userData?.activePlanId, userData?.currentPlanId, currentPlanId]);
 
+  const effectivePlanForAccess = (livePlanConfig || fullPlanData) as Plan | null;
+  const planAccessResult = React.useMemo(
+    () =>
+      checkResourceAndNexusAccess(userData, effectivePlanForAccess, {
+        resourceType: 'plan',
+        hasFreePass,
+        activeCrossProjectIds
+      }),
+    [userData, effectivePlanForAccess, hasFreePass, activeCrossProjectIds]
+  );
+  const isPlanExpiredNexusOnly = Boolean(effectivePlanForAccess) && planAccessResult.isNexusOnlyAccess;
+
   useEffect(() => {
     if (!currentUser || !userData) return;
     
@@ -190,7 +242,28 @@ const StudentDashboard: React.FC = () => {
     const routine = userData?.routine || {};
     const totalMinutes = Object.values(routine).reduce((acc: number, val: any) => acc + (Number(val) || 0), 0);
     const effectivePlan = livePlanConfig || fullPlanData;
-    const bypassRoutineOnboarding = shouldBypassPlanRoutineOnboarding(effectivePlan);
+    const bypassRoutineOnboarding = shouldBypassPlanRoutineOnboarding(effectivePlan) || isPlanExpiredNexusOnly;
+
+    // Planos de Mentoria Nexus sem ciclos regulares (ou com plano expirado e Mentoria Nexus ativa)
+    // entram diretamente na aba de Mentoria para evitar tela vazia de cronograma/módulos.
+    if (
+      !currentTab &&
+      activeId &&
+      effectivePlan &&
+      autoLandedNexusMentoriaPlanRef.current !== activeId &&
+      ((isNexusMentoriaPrimaryPlan(effectivePlan) &&
+        !loading &&
+        todayGoals.length === 0 &&
+        overdueReviews.length === 0 &&
+        overdueGeneral.length === 0 &&
+        !lastScheduledDate) ||
+        (isPlanExpiredNexusOnly && isNexusMentoriaTabVisible(effectivePlan)))
+    ) {
+      autoLandedNexusMentoriaPlanRef.current = activeId;
+      hasAutoRedirectedRef.current = true;
+      navigate('/app/dashboard?tab=nexus_mentoria', { replace: true });
+      return;
+    }
     
     if (
       !hasAutoRedirectedRef.current &&
@@ -208,7 +281,21 @@ const StudentDashboard: React.FC = () => {
     if (currentTab || totalMinutes > 0 || bypassRoutineOnboarding) {
       hasAutoRedirectedRef.current = true;
     }
-  }, [userData, navigate, currentUser, currentTab, livePlanLoadedForId, livePlanConfig, fullPlanData]);
+  }, [
+    userData,
+    navigate,
+    currentUser,
+    currentTab,
+    livePlanLoadedForId,
+    livePlanConfig,
+    fullPlanData,
+    isPlanExpiredNexusOnly,
+    loading,
+    todayGoals.length,
+    overdueReviews.length,
+    overdueGeneral.length,
+    lastScheduledDate
+  ]);
 
   useEffect(() => {
     if (pendingTopicReview) {
@@ -1400,6 +1487,79 @@ const StudentDashboard: React.FC = () => {
   const completedTodayCount = todayGoals.filter(g => g.isCompleted).length;
   const totalTodayCount = todayGoals.length;
   const progress = totalTodayCount > 0 ? (completedTodayCount / totalTodayCount) * 100 : 0;
+
+  // --- ABA CONDICIONAL DE MENTORIA (ASSISTENTE NEXUS) ---
+  // Avaliada antes do bloqueio por expiração do plano para respeitar prazos independentes do Nexus
+  if (currentTab === 'nexus_mentoria') {
+      const effectivePlan = effectivePlanForAccess;
+      const activeId = userData?.activePlanId || userData?.currentPlanId || currentPlanId;
+
+      if (!effectivePlan && activeId && livePlanLoadedForId !== activeId) {
+          return (
+              <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 bg-[#050507]">
+                  <Loader2 size={40} className="animate-spin text-emerald-500" />
+                  <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest">
+                      Carregando mentoria...
+                  </p>
+              </div>
+          );
+      }
+
+      if (effectivePlan && isNexusMentoriaTabVisible(effectivePlan)) {
+          return (
+              <div className="relative w-full min-h-screen bg-[#050507] flex flex-col pb-20 animate-in fade-in duration-500">
+                  <PlanHeroBanner currentTab="mentorship" planData={effectivePlan} />
+                  <div className="relative z-10 w-full max-w-[1600px] mx-auto px-4 md:px-8 pt-8 md:pt-12 flex-1 flex flex-col space-y-6">
+                      {isPlanExpiredNexusOnly && (
+                          <ExpiredTurmaNexusBanner
+                              resourceTitle={effectivePlan.title}
+                              onOpenNexus={() => window.dispatchEvent(new CustomEvent('insanus:open-plan-nexus'))}
+                          />
+                      )}
+                      <StudentMentoriaTabView
+                          resourceType="plan"
+                          resourceId={effectivePlan.id || activeId || ''}
+                          resourceTitle={effectivePlan.title}
+                          resourceCoverUrl={effectivePlan.imageUrl}
+                          tabName={effectivePlan.mentoriaTabName}
+                          acessoNexusAtivo={planAccessResult.acessoNexusAtivo}
+                          nexusAccessMode={getNexusAccessMode(effectivePlan)}
+                          nexusUpsellProductId={effectivePlan.nexusUpsellProductId}
+                          onOpenUpsellModal={() =>
+                              window.dispatchEvent(new CustomEvent('insanus:open-plan-nexus-upsell'))
+                          }
+                      />
+                  </div>
+              </div>
+          );
+      }
+  }
+
+  // --- CENÁRIO PLANO EXPIRADO + ASSISTENTE NEXUS ATIVO (PRAZOS INDEPENDENTES) ---
+  if (isPlanExpiredNexusOnly && effectivePlanForAccess) {
+      return (
+          <div className="relative w-full min-h-screen bg-zinc-950 flex flex-col pb-20 animate-in fade-in duration-500">
+              <PlanHeroBanner currentTab="today" planData={effectivePlanForAccess} />
+              <div className="relative z-10 w-full max-w-[1200px] mx-auto px-4 md:px-8 pt-8 md:pt-12 space-y-6">
+                  <ExpiredTurmaNexusBanner
+                      resourceTitle={effectivePlanForAccess.title}
+                      onOpenNexus={() => window.dispatchEvent(new CustomEvent('insanus:open-plan-nexus'))}
+                  />
+                  <div className="rounded-xl bg-[#12141A] border border-white/10 p-8 flex flex-col items-center justify-center text-center gap-3">
+                      <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+                          <Lock size={22} />
+                      </div>
+                      <h3 className="text-base font-bold text-white uppercase tracking-tight">
+                          Aulas e Módulos do Plano Bloqueados
+                      </h3>
+                      <p className="text-sm text-zinc-400 max-w-xl leading-relaxed">
+                          Seu acesso às aulas desta turma expirou. Renove para desbloquear os módulos — seu Assistente Nexus continua ativo!
+                      </p>
+                  </div>
+              </div>
+          </div>
+      );
+  }
 
   // --- RENDERIZAÇÃO DE ABAS COMPARTILHADAS DA TURMA PRESENCIAL ---
   if (currentTab && currentTab.startsWith('presential_')) {

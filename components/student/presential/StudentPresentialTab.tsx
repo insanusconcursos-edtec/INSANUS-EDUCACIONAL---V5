@@ -6,13 +6,28 @@ import { classMetadataService, MetadataItem } from '../../../services/classMetad
 import { Class } from '../../../types/class';
 import { StudentPresentialCard } from './StudentPresentialCard';
 import { checkUserHasFreePass, canAccessResource } from '@/utils/freePassUtils';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from '../../../services/nexusAccessService';
+
+interface StudentPresentialClassItem extends Class {
+  isBlocked?: boolean;
+  unlockDate?: string;
+  grantedAt?: any;
+  orderIndex?: number;
+  accessIndex?: number;
+  acessoTurmaAtivo?: boolean;
+  acessoNexusAtivo?: boolean;
+  isNexusOnlyAccess?: boolean;
+}
 
 export function StudentPresentialTab() {
   const { userData } = useAuth();
   
   // Estados de Dados
-  const [myClasses, setMyClasses] = useState<Class[]>([]);
-  const [filteredClasses, setFilteredClasses] = useState<Class[]>([]);
+  const [myClasses, setMyClasses] = useState<StudentPresentialClassItem[]>([]);
+  const [filteredClasses, setFilteredClasses] = useState<StudentPresentialClassItem[]>([]);
   const [categories, setCategories] = useState<MetadataItem[]>([]);
   const [subcategories, setSubcategories] = useState<MetadataItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,38 +53,78 @@ export function StudentPresentialTab() {
                 classMetadataService.getSubcategories()
             ]);
 
-            // LÓGICA CRUCIAL: Filtrar apenas turmas que o usuário tem acesso ou via Free Pass
-            const myAccess = (userData.access || [])
-                .filter((a: any) => a.type === 'presential_class' && a.isActive);
-            const myAccessIds = myAccess.map((a: any) => a.targetId);
+            const classById = new Map<string, Class>(allClasses.map(c => [c.id, c]));
 
-            const hasFreePass = await checkUserHasFreePass({ uid: userData.uid, role: userData.role, email: userData.email, access: userData.access }, userData);
+            const [hasFreePass, activeCrossProjectIds] = await Promise.all([
+                checkUserHasFreePass(
+                    { uid: userData.uid, role: userData.role, email: userData.email, access: userData.access },
+                    userData
+                ),
+                getUserActiveCrossNexusProjectIds(userData).catch(() => [] as number[])
+            ]);
             const freePassAccess = (userData.access || []).find((a: any) => (a.isFreePass || a.type === 'free_pass') && a.isActive);
 
-            const allowedClasses = allClasses
-                .filter(cls => {
-                    const hasDirect = myAccessIds.includes(cls.id);
-                    const accessCheck = canAccessResource(cls, userData.email, userData.role, hasFreePass, hasDirect);
-                    return accessCheck.visible;
-                })
+            // Resolve herança de configuração Nexus da turma mãe quando a filha não sobrescreve
+            const resolveEffectiveClass = (cls: Class): Class => {
+                if (cls.masterClassId && cls.acesso_nexus === undefined) {
+                    const master = classById.get(cls.masterClassId);
+                    if (master && master.acesso_nexus === true) {
+                        return {
+                            ...cls,
+                            acesso_nexus: master.acesso_nexus,
+                            nexus_projetos_ids: master.nexus_projetos_ids,
+                            nexusProjectIds: master.nexusProjectIds,
+                            turma_simulados_nexus_id: master.turma_simulados_nexus_id,
+                            nexusAccessMode: master.nexusAccessMode,
+                            nexusUpsellProductId: master.nexusUpsellProductId,
+                            nexusExcludeFromFreePass: master.nexusExcludeFromFreePass,
+                            nexusVslPandaUrl: master.nexusVslPandaUrl
+                        };
+                    }
+                }
+                return cls;
+            };
+
+            const allowedClasses: StudentPresentialClassItem[] = allClasses
                 .map(cls => {
-                    const accessIndex = (userData.access || []).findIndex((a: any) => 
-                        a.targetId === cls.id && a.type === 'presential_class' && a.isActive
+                    const effectiveCls = resolveEffectiveClass(cls);
+                    const accessResult = checkResourceAndNexusAccess(userData, effectiveCls, {
+                        resourceType: 'presential_class',
+                        hasFreePass,
+                        activeCrossProjectIds
+                    });
+                    const hasAnyValidAccess = accessResult.acessoTurmaAtivo || accessResult.acessoNexusAtivo;
+                    const accessCheck = canAccessResource(cls, userData.email, userData.role, hasFreePass, hasAnyValidAccess);
+
+                    return {
+                        cls,
+                        accessResult,
+                        hasAnyValidAccess,
+                        accessCheck
+                    };
+                })
+                .filter(item => item.hasAnyValidAccess && item.accessCheck.visible)
+                .map(({ cls, accessResult, accessCheck }) => {
+                    const accessIndex = (userData.access || []).findIndex((a: any) =>
+                        a.targetId === cls.id && a.type === 'presential_class'
                     );
                     const access = accessIndex !== -1 ? userData.access[accessIndex] : freePassAccess;
-                    const hasDirect = myAccessIds.includes(cls.id);
-                    const accessCheck = canAccessResource(cls, userData.email, userData.role, hasFreePass, hasDirect);
-                    
-                    return { 
-                        ...cls, 
-                        isBlocked: accessCheck.isBlocked || (cls as any).isBlocked || (cls as any).status === 'blocked',
+
+                    return {
+                        ...cls,
+                        isBlocked: accessResult.isNexusOnlyAccess
+                            ? false
+                            : (accessCheck.isBlocked || (cls as any).isBlocked || (cls as any).status === 'blocked'),
                         unlockDate: accessCheck.unlockDate || (cls as any).unlockDate,
                         grantedAt: access?.createdAt || access?.grantedAt,
                         orderIndex: access?.orderIndex || 0,
-                        accessIndex: accessIndex !== -1 ? accessIndex : 999
+                        accessIndex: accessIndex !== -1 ? accessIndex : 999,
+                        acessoTurmaAtivo: accessResult.acessoTurmaAtivo,
+                        acessoNexusAtivo: accessResult.acessoNexusAtivo,
+                        isNexusOnlyAccess: accessResult.isNexusOnlyAccess
                     };
                 })
-                .sort((a, b) => a.accessIndex - b.accessIndex);
+                .sort((a, b) => (a.accessIndex ?? 999) - (b.accessIndex ?? 999));
 
             setMyClasses(allowedClasses);
             setFilteredClasses(allowedClasses);
@@ -200,8 +255,8 @@ export function StudentPresentialTab() {
             {filteredClasses.map(cls => (
                 <StudentPresentialCard 
                     key={cls.id} 
-                    classData={cls} 
-                    // onClick={() => {}} // Futuramente abrirá detalhes
+                    classData={cls}
+                    isNexusOnlyAccess={Boolean(cls.isNexusOnlyAccess)}
                 />
             ))}
         </div>

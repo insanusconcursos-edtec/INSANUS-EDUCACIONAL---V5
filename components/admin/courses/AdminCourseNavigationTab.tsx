@@ -33,6 +33,12 @@ export const AdminCourseNavigationTab: React.FC<AdminCourseNavigationTabProps> =
     linkedPresentialModules: course.linkedPresentialModules || 'all',
     linkedPresentialSharedTabs: normalizeCoursePresentialSharedTabs(course)
   }));
+  const [mentoriaTabEnabled, setMentoriaTabEnabled] = useState<boolean>(
+    Boolean(course.acesso_nexus && course.mentoriaTabEnabled)
+  );
+  const [mentoriaTabName, setMentoriaTabName] = useState<string>(
+    course.mentoriaTabName || 'MENTORIA'
+  );
 
   useEffect(() => {
     setDraft({
@@ -42,7 +48,9 @@ export const AdminCourseNavigationTab: React.FC<AdminCourseNavigationTabProps> =
       linkedPresentialModules: course.linkedPresentialModules || 'all',
       linkedPresentialSharedTabs: normalizeCoursePresentialSharedTabs(course)
     });
-  }, [course.id]);
+    setMentoriaTabEnabled(Boolean(course.acesso_nexus && course.mentoriaTabEnabled));
+    setMentoriaTabName(course.mentoriaTabName || 'MENTORIA');
+  }, [course.id, course.acesso_nexus, course.mentoriaTabEnabled, course.mentoriaTabName]);
 
   useEffect(() => {
     let isMounted = true;
@@ -108,7 +116,9 @@ export const AdminCourseNavigationTab: React.FC<AdminCourseNavigationTabProps> =
         linkedPresentialTabName:
           draft.linkedPresentialSharedTabs.teaching?.label || draft.linkedPresentialTabName || '',
         linkedPresentialModules: draft.linkedPresentialModules || 'all',
-        linkedPresentialSharedTabs: draft.linkedPresentialSharedTabs
+        linkedPresentialSharedTabs: draft.linkedPresentialSharedTabs,
+        mentoriaTabEnabled: Boolean(course.acesso_nexus && mentoriaTabEnabled),
+        mentoriaTabName: mentoriaTabName.trim() || 'MENTORIA'
       };
 
       await courseService.updateCourse(course.id, payload);
@@ -177,6 +187,17 @@ export const AdminCourseNavigationTab: React.FC<AdminCourseNavigationTabProps> =
         loadingClasses={loadingClasses}
         availablePresentialModules={presentialModules}
         loadingPresentialModules={loadingModules}
+        acessoNexus={Boolean(course.acesso_nexus)}
+        mentoriaTabEnabled={mentoriaTabEnabled}
+        mentoriaTabName={mentoriaTabName}
+        onMentoriaChange={(updates) => {
+          if (updates.mentoriaTabEnabled !== undefined) {
+            setMentoriaTabEnabled(updates.mentoriaTabEnabled);
+          }
+          if (updates.mentoriaTabName !== undefined) {
+            setMentoriaTabName(updates.mentoriaTabName);
+          }
+        }}
       />
 
       <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800/90 flex items-start gap-3">

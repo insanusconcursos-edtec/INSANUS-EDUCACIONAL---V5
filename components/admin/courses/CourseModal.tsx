@@ -12,7 +12,12 @@ import { Class } from '../../../types/class';
 import { normalizeCoursePresentialSharedTabs } from '../../../utils/courseNavigation';
 import { CourseNavigationFields } from './CourseNavigationFields';
 import { NexusIntegrationFields } from '../nexus/NexusIntegrationFields';
-import { normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  extractResourceNexusProjectIds,
+  getNexusAccessMode,
+  normalizeNexusResourceFields,
+} from '../../../services/nexusService';
+import { resolvePandaEmbedUrl } from '../../../utils/pandaUtils';
 
 interface CourseModalProps {
   isOpen: boolean;
@@ -46,7 +51,13 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
     excludeFromFreePass: false,
     acesso_nexus: false,
     nexus_projetos_ids: [],
-    turma_simulados_nexus_id: null
+    turma_simulados_nexus_id: null,
+    nexusAccessMode: 'included',
+    nexusUpsellProductId: null,
+    nexusExcludeFromFreePass: false,
+    nexusVslPandaUrl: '',
+    mentoriaTabEnabled: false,
+    mentoriaTabName: 'MENTORIA'
   });
   
   const [categories, setCategories] = useState<Category[]>([]);
@@ -139,8 +150,14 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
         isBlocked: !!initialData.isBlocked,
         unlockDate: initialData.unlockDate || '',
         acesso_nexus: Boolean(initialData.acesso_nexus),
-        nexus_projetos_ids: normalizeNexusProjectIds(initialData.nexus_projetos_ids),
-        turma_simulados_nexus_id: initialData.turma_simulados_nexus_id || null
+        nexus_projetos_ids: extractResourceNexusProjectIds(initialData),
+        turma_simulados_nexus_id: initialData.turma_simulados_nexus_id || null,
+        nexusAccessMode: getNexusAccessMode(initialData),
+        nexusUpsellProductId: initialData.nexusUpsellProductId || null,
+        nexusExcludeFromFreePass: Boolean(initialData.nexusExcludeFromFreePass),
+        nexusVslPandaUrl: initialData.nexusVslPandaUrl || '',
+        mentoriaTabEnabled: Boolean(initialData.acesso_nexus && initialData.mentoriaTabEnabled),
+        mentoriaTabName: initialData.mentoriaTabName || 'MENTORIA'
       });
       setPreviewUrl(initialData.coverUrl); // Mostra a capa atual
       setBannerDesktopPreview(initialData.bannerUrlDesktop || '');
@@ -173,7 +190,13 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
           unlockDate: '',
           acesso_nexus: false,
           nexus_projetos_ids: [],
-          turma_simulados_nexus_id: null
+          turma_simulados_nexus_id: null,
+          nexusAccessMode: 'included',
+          nexusUpsellProductId: null,
+          nexusExcludeFromFreePass: false,
+          nexusVslPandaUrl: '',
+          mentoriaTabEnabled: false,
+          mentoriaTabName: 'MENTORIA'
       });
       setPreviewUrl('');
       setSelectedFile(null);
@@ -252,19 +275,25 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
           delete finalData.examDate;
       }
 
+      if (
+        finalData.acesso_nexus &&
+        getNexusAccessMode(finalData) === 'upsell' &&
+        finalData.nexusVslPandaUrl?.trim() &&
+        !resolvePandaEmbedUrl(finalData.nexusVslPandaUrl).isValid
+      ) {
+        toast.error('Informe uma URL HTTPS válida do Panda Video ou um ID válido para a VSL do Assistente Nexus.');
+        setLoading(false);
+        return;
+      }
+
+      const normalizedNexus = normalizeNexusResourceFields(finalData);
+
       // Salva os dados do curso com a URL da imagem (nova ou antiga)
       // Passa os arquivos de banner para o componente pai (AdminCoursesTab -> courseService)
       await onSave({
         ...finalData,
         coverUrl: finalCoverUrl,
-        acesso_nexus: Boolean(finalData.acesso_nexus),
-        nexus_projetos_ids: finalData.acesso_nexus
-          ? normalizeNexusProjectIds(finalData.nexus_projetos_ids)
-          : [],
-        turma_simulados_nexus_id:
-          finalData.acesso_nexus && finalData.turma_simulados_nexus_id
-            ? finalData.turma_simulados_nexus_id
-            : null
+        ...normalizedNexus
       }, bannerDesktopFile || undefined, bannerMobileFile || undefined);
       
       onClose();
@@ -545,6 +574,15 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
             availablePresentialClasses={availablePresentialClasses}
             availablePresentialModules={availableSubjects}
             loadingPresentialModules={loadingSubjects}
+            acessoNexus={Boolean(formData.acesso_nexus)}
+            mentoriaTabEnabled={Boolean(formData.mentoriaTabEnabled)}
+            mentoriaTabName={formData.mentoriaTabName || 'MENTORIA'}
+            onMentoriaChange={(updates) =>
+              setFormData((prev) => ({
+                ...prev,
+                ...updates
+              }))
+            }
           />
 
           {/* INTEGRAÇÃO ASSISTENTE NEXUS */}
@@ -552,10 +590,15 @@ export function CourseModal({ isOpen, onClose, onSave, initialData }: CourseModa
             acessoNexus={formData.acesso_nexus}
             nexusProjetosIds={formData.nexus_projetos_ids}
             turmaSimuladosNexusId={formData.turma_simulados_nexus_id}
+            nexusAccessMode={formData.nexusAccessMode}
+            nexusUpsellProductId={formData.nexusUpsellProductId}
+            nexusExcludeFromFreePass={formData.nexusExcludeFromFreePass}
+            nexusVslPandaUrl={formData.nexusVslPandaUrl}
             onChange={(nexusUpdates) =>
               setFormData((prev) => ({
                 ...prev,
                 ...nexusUpdates,
+                ...(nexusUpdates.acesso_nexus === false ? { mentoriaTabEnabled: false } : {}),
               }))
             }
           />

@@ -12,6 +12,7 @@ import { toLocalISODate } from './dateUtils';
 
 export type CourseStudentTabId =
   | 'MODULES'
+  | 'MENTORIA'
   | 'EDITAL'
   | 'LIVE'
   | 'ANNOUNCEMENTS'

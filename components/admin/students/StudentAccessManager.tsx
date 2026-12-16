@@ -8,13 +8,16 @@ import {
 import { 
   Student, 
   AccessItem, 
+  NexusAccessGrant,
   grantStudentAccess, 
   revokeStudentAccess, 
   extendStudentAccess,
   updateStudentAccessDates,
   getStudentById
 } from '../../../services/userService';
-import { getPlans, Plan } from '../../../services/planService';
+import StudentNexusAccessSection from './StudentNexusAccessSection';
+import { getPlans } from '../../../services/planService';
+import { Plan } from '../../../types/plan';
 import { getSimulatedClasses, SimulatedClass } from '../../../services/simulatedService';
 import { courseService } from '../../../services/courseService';
 import { classService } from '../../../services/classService';
@@ -24,7 +27,7 @@ import { Class } from '../../../types/class';
 import { OnlineCourse } from '../../../types/course';
 import { LiveEvent } from '../../../types/liveEvent';
 import { PresentialEvent } from '../../../types/presentialEvent';
-import { TictoProduct } from '../../../types/product';
+import { Product } from '../../../types/product';
 import { db } from '../../../services/firebase';
 import { doc, writeBatch, Timestamp, collection, getDocs } from 'firebase/firestore';
 import ConfirmationModal from '../../ui/ConfirmationModal';
@@ -47,7 +50,7 @@ const StudentAccessManager: React.FC<StudentAccessManagerProps> = ({ student: in
   const [presentialClasses, setPresentialClasses] = useState<Class[]>([]);
   const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
   const [presentialEvents, setPresentialEvents] = useState<PresentialEvent[]>([]);
-  const [availableProducts, setAvailableProducts] = useState<TictoProduct[]>([]);
+  const [availableProducts, setAvailableProducts] = useState<Product[]>([]);
   
   // Modal State
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -87,7 +90,7 @@ const StudentAccessManager: React.FC<StudentAccessManagerProps> = ({ student: in
         setPresentialClasses(pc);
         setLiveEvents(le.filter(e => e.isIsolatedProduct));
         setPresentialEvents(pe);
-        setAvailableProducts(prodSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as TictoProduct)));
+        setAvailableProducts(prodSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product)));
       } catch (error) {
         console.error("Error loading content:", error);
       }
@@ -358,10 +361,97 @@ const StudentAccessManager: React.FC<StudentAccessManagerProps> = ({ student: in
         }
       }
 
-      batch.update(userRef, {
+      // Se o produto for do tipo ADDON_NEXUS, sincroniza também em nexusAccesses com validade independente
+      const updatePayload: Record<string, any> = {
         products: updatedProducts,
         access: currentAccess
-      });
+      };
+
+      if (product.type === 'ADDON_NEXUS' && product.id) {
+        const currentNexusGrants = [...(localStudent.nexusAccesses || [])];
+        const productProjIds = Array.isArray(product.nexus_projetos_ids)
+          ? product.nexus_projetos_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        const targetMap = new Map<string, { resourceType: 'course' | 'plan' | 'presential_class'; resourceId: string; title: string; projIds: number[] }>();
+
+        const registerTarget = (
+          resourceType: 'course' | 'plan' | 'presential_class',
+          resourceId: string,
+          title: string,
+          extraProjIds?: number[]
+        ) => {
+          const key = `${resourceType}:${resourceId}`;
+          const existing = targetMap.get(key);
+          const mergedIds = Array.from(new Set([...(existing?.projIds || productProjIds), ...(extraProjIds || [])]));
+          targetMap.set(key, { resourceType, resourceId, title, projIds: mergedIds });
+        };
+
+        (product.nexusTargetResources?.onlineCourses || []).forEach((cid) => {
+          const c = courses.find((x) => x.id === cid);
+          if (c) registerTarget('course', c.id, c.title, c.nexus_projetos_ids);
+        });
+        (product.nexusTargetResources?.plans || []).forEach((pid) => {
+          const p = plans.find((x) => x.id === pid);
+          if (p) registerTarget('plan', p.id, p.title, p.nexus_projetos_ids);
+        });
+        (product.nexusTargetResources?.presentialClasses || []).forEach((pcid) => {
+          const pc = presentialClasses.find((x) => x.id === pcid);
+          if (pc) registerTarget('presential_class', pc.id, pc.name, pc.nexus_projetos_ids);
+        });
+
+        courses.filter((c) => c.nexusUpsellProductId === product.id).forEach((c) =>
+          registerTarget('course', c.id, c.title, c.nexus_projetos_ids)
+        );
+        plans.filter((p) => p.nexusUpsellProductId === product.id).forEach((p) =>
+          registerTarget('plan', p.id, p.title, p.nexus_projetos_ids)
+        );
+        presentialClasses.filter((pc) => pc.nexusUpsellProductId === product.id).forEach((pc) =>
+          registerTarget('presential_class', pc.id, pc.name, pc.nexus_projetos_ids)
+        );
+
+        if (targetMap.size > 0) {
+          targetMap.forEach((t) => {
+            const grant: NexusAccessGrant = {
+              id: crypto.randomUUID(),
+              resourceType: t.resourceType,
+              resourceId: t.resourceId,
+              resourceTitle: t.title,
+              origin: 'upsell_purchase',
+              isLifetime: false,
+              days: daysInput,
+              grantedAt: startTimestamp,
+              expiresAt: endTimestamp,
+              isActive: true,
+              productId: product.id,
+              sourceProductAccessId: productAccessId,
+              nexusProjetosIds: t.projIds,
+              revokedAt: null
+            };
+            currentNexusGrants.push(grant);
+          });
+        } else {
+          currentNexusGrants.push({
+            id: crypto.randomUUID(),
+            resourceType: 'product',
+            resourceId: product.id,
+            resourceTitle: product.name,
+            origin: 'upsell_purchase',
+            isLifetime: false,
+            days: daysInput,
+            grantedAt: startTimestamp,
+            expiresAt: endTimestamp,
+            isActive: true,
+            productId: product.id,
+            sourceProductAccessId: productAccessId,
+            nexusProjetosIds: productProjIds,
+            revokedAt: null
+          });
+        }
+
+        updatePayload.nexusAccesses = currentNexusGrants;
+      }
+
+      batch.update(userRef, updatePayload);
 
       await batch.commit();
       toast.success("Produto liberado com sucesso!");
@@ -539,8 +629,21 @@ const StudentAccessManager: React.FC<StudentAccessManagerProps> = ({ student: in
             </div>
         </div>
 
-        {/* Content Body */}
-        <div className="flex-1 overflow-x-auto overflow-y-hidden flex gap-6 pb-4 w-full snap-x custom-scrollbar">
+        {/* Content Body (Scrollable vertically to host Direct Nexus Accesses + Existing Kanban Columns) */}
+        <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 pb-4">
+          <StudentNexusAccessSection
+            student={localStudent}
+            courses={courses}
+            plans={plans}
+            presentialClasses={presentialClasses}
+            availableProducts={availableProducts}
+            onRefresh={async () => {
+              await fetchStudentData();
+              onUpdate();
+            }}
+          />
+
+          <div className="overflow-x-auto overflow-y-hidden flex gap-6 pb-4 w-full snap-x custom-scrollbar min-h-[540px] h-[580px]">
             
             {/* COLUMN 0: PRODUCTS (PURPLE) */}
             <div className="flex flex-col min-w-[320px] snap-start border border-zinc-900 bg-zinc-900/10 rounded-xl overflow-hidden">
@@ -828,6 +931,7 @@ const StudentAccessManager: React.FC<StudentAccessManagerProps> = ({ student: in
                 </div>
             </div>
 
+          </div>
         </div>
       </div>
 

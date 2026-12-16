@@ -13,13 +13,15 @@ import { AdminCourseStudentsTab } from './AdminCourseStudentsTab'; // Importando
 import { CourseAnnouncementsTab } from './CourseAnnouncementsTab'; // Importando a Aba de Avisos
 import { 
   Layout, FileText, Users, Settings, Code, Megaphone, Layers, ArrowLeft, Plus, 
-  ChevronDown, ChevronRight, Edit2, Trash2, ArrowUp, ArrowDown, FolderPlus, SlidersHorizontal 
+  ChevronDown, ChevronRight, Edit2, Trash2, ArrowUp, ArrowDown, FolderPlus, SlidersHorizontal, Sparkles 
 } from 'lucide-react';
 import { AdminCourseMaintenanceTab } from './AdminCourseMaintenanceTab'; // Nova Aba de Manutenção
 import { AdminCourseNavigationTab } from './AdminCourseNavigationTab';
 import { ExportCourseStructureModal } from './modals/ExportCourseStructureModal';
 import { MigrateModuleModal } from './modals/MigrateModuleModal';
 import { CopyModuleModal } from './modals/CopyModuleModal';
+import { AdminMentoriaContentManager } from '../nexus/AdminMentoriaContentManager';
+import { getNexusMentoriaTabLabel, isNexusMentoriaTabVisible } from '../../../services/nexusService';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface CourseContentManagerProps {
@@ -30,11 +32,18 @@ interface CourseContentManagerProps {
 
 export function CourseContentManager({ course, onBack, onCourseUpdated }: CourseContentManagerProps) {
   const [currentCourse, setCurrentCourse] = useState<OnlineCourse>(course);
-  const [activeTab, setActiveTab] = useState<'MODULES' | 'EDITAL' | 'NAVIGATION' | 'STUDENTS' | 'ANNOUNCEMENTS' | 'MAINTENANCE'>('MODULES');
+  const [activeTab, setActiveTab] = useState<'MODULES' | 'MENTORIA' | 'EDITAL' | 'NAVIGATION' | 'STUDENTS' | 'ANNOUNCEMENTS' | 'MAINTENANCE'>('MODULES');
+  const showMentoriaTab = isNexusMentoriaTabVisible(currentCourse);
 
   useEffect(() => {
     setCurrentCourse(course);
   }, [course]);
+
+  useEffect(() => {
+    if (activeTab === 'MENTORIA' && !showMentoriaTab) {
+      setActiveTab('MODULES');
+    }
+  }, [activeTab, showMentoriaTab]);
 
   // --- ESTADOS DE SESSÕES, BLOCOS E MÓDULOS ---
   const [sections, setSections] = useState<CourseSection[]>([]);
@@ -312,6 +321,14 @@ export function CourseContentManager({ course, onBack, onCourseUpdated }: Course
               >
                   <Layout size={14} /> Módulos e Aulas
               </button>
+              {showMentoriaTab && (
+                <button
+                    onClick={() => setActiveTab('MENTORIA')}
+                    className={`px-4 py-2 rounded-md text-xs font-bold uppercase flex items-center gap-2 transition-all ${activeTab === 'MENTORIA' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-400/80 hover:text-emerald-300'}`}
+                >
+                    <Sparkles size={14} /> {getNexusMentoriaTabLabel(currentCourse)}
+                </button>
+              )}
               <button 
                   onClick={() => setActiveTab('EDITAL')}
                   className={`px-4 py-2 rounded-md text-xs font-bold uppercase flex items-center gap-2 transition-all ${activeTab === 'EDITAL' ? 'bg-zinc-800 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-300'}`}
@@ -347,7 +364,14 @@ export function CourseContentManager({ course, onBack, onCourseUpdated }: Course
 
       {/* Conteúdo da Aba */}
       <div className={`flex-1 ${activeTab === 'MODULES' ? 'overflow-hidden' : ''}`}>
-          {activeTab === 'EDITAL' ? (
+          {activeTab === 'MENTORIA' && showMentoriaTab ? (
+              <AdminMentoriaContentManager
+                resourceType="course"
+                resourceId={currentCourse.id}
+                resourceTitle={currentCourse.title}
+                tabName={currentCourse.mentoriaTabName}
+              />
+          ) : activeTab === 'EDITAL' ? (
               <AdminCourseEditalManager courseId={currentCourse.id} />
           ) : activeTab === 'NAVIGATION' ? (
               <AdminCourseNavigationTab

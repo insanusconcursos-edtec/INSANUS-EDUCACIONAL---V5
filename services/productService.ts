@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, addDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from './firebase';
 import { toPlainObject, sanitizeData } from './firestoreUtils';
@@ -37,6 +37,32 @@ export const getProducts = async (): Promise<Product[]> => {
   } catch (error) {
     console.error('Error fetching products:', error);
     throw error;
+  }
+};
+
+export const getProductById = async (productId: string): Promise<Product | null> => {
+  if (!productId) return null;
+  try {
+    const primarySnap = await getDoc(doc(db, COLLECTION_NAME, productId));
+    if (primarySnap.exists()) {
+      return toPlainObject({
+        id: primarySnap.id,
+        ...primarySnap.data()
+      }) as Product;
+    }
+
+    const fallbackSnap = await getDoc(doc(db, 'products', productId));
+    if (fallbackSnap.exists()) {
+      return toPlainObject({
+        id: fallbackSnap.id,
+        ...fallbackSnap.data()
+      }) as Product;
+    }
+
+    return null;
+  } catch (error) {
+    console.error(`Error fetching product ${productId}:`, error);
+    return null;
   }
 };
 

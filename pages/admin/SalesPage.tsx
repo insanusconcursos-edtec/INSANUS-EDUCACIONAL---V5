@@ -109,6 +109,7 @@ const SalesPage: React.FC = () => {
                     { id: 'SIMULADO', label: 'Simulado' },
                     { id: 'EVENTO', label: 'Evento ao Vivo' },
                     { id: 'EVENTO_PRESENCIAL', label: 'Evento Presencial' },
+                    { id: 'ADDON_NEXUS', label: 'Adicional Assistente Nexus' },
                 ].map((tab) => {
                     const count = products.filter(p => tab.id === 'ALL' || p.type === tab.id).length;
                     return (

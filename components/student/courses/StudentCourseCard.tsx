@@ -7,14 +7,16 @@ interface StudentCourseCardProps {
   onClick?: (course: any) => void;
   isLocked?: boolean;
   isMaintenance?: boolean;
+  isNexusOnlyAccess?: boolean;
   price?: number;
 }
 
-export const StudentCourseCard: React.FC<StudentCourseCardProps> = ({ course, onClick, isLocked, isMaintenance, price }) => {
+export const StudentCourseCard: React.FC<StudentCourseCardProps> = ({ course, onClick, isLocked, isMaintenance, isNexusOnlyAccess, price }) => {
   const isScholarship = course.isScholarship;
   const maintenanceMode = course.maintenanceMode;
   const isBlockedByAdmin = course.isBlocked === true;
   const effectiveLocked = isLocked || isBlockedByAdmin;
+  const showNexusOnlyBadge = Boolean(isNexusOnlyAccess || course?.isNexusOnlyAccess);
 
   const formatDate = (date: any) => {
     if (!date) return 'N/A';
@@ -117,8 +119,19 @@ export const StudentCourseCard: React.FC<StudentCourseCardProps> = ({ course, on
         loading="lazy"
       />
 
+      {/* --- BADGE NEXUS ATIVO (Turma expirada + Assistente Nexus vigente) --- */}
+      {!effectiveLocked && !isMaintenance && showNexusOnlyBadge && (
+        <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1 items-end">
+          <div className="bg-black/65 backdrop-blur-md border border-emerald-500/35 px-2.5 py-1 rounded-md shadow-lg">
+            <span className="text-[10px] font-semibold text-emerald-300 uppercase tracking-[0.1em] leading-none block">
+              NEXUS ATIVO
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* --- DATAS DE ACESSO (Se liberado - Pílula vidro fosco escuro) --- */}
-      {!effectiveLocked && !isMaintenance && (course.startDate || course.endDate) && (
+      {!effectiveLocked && !isMaintenance && !showNexusOnlyBadge && (course.startDate || course.endDate) && (
         <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1 items-end">
           <div className="bg-black/65 backdrop-blur-md border border-white/15 px-2.5 py-1.5 rounded-lg flex flex-col gap-0.5 items-end shadow-lg">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-100 tracking-[0.04em] leading-none">

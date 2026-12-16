@@ -81,17 +81,33 @@ const toMillisSafe = (val: unknown): number | null => {
 const isEntryActive = (entry: Record<string, unknown> | null | undefined): boolean => {
   if (!entry || typeof entry !== 'object') return false;
   if (entry.isActive === false || entry.active === false) return false;
-  const endMs = toMillisSafe(entry.diaFim ?? entry.expiresAt);
+  if (entry.isLifetime === true || entry.days === -1) return true;
+  const endMs = toMillisSafe(entry.diaFim ?? entry.expiresAt ?? entry.endDate ?? entry.expires_at);
   if (endMs !== null && endMs < Date.now()) return false;
   return true;
 };
 
 const normalizeProjectIds = (raw: unknown): number[] => {
-  if (!Array.isArray(raw)) return [];
-  const valid = raw
+  const arr: unknown[] = Array.isArray(raw)
+    ? raw
+    : raw !== null && raw !== undefined && raw !== ''
+    ? [raw]
+    : [];
+  const valid = arr
     .map((v) => Number(v))
     .filter((v) => Number.isInteger(v) && v > 0);
   return Array.from(new Set(valid)).sort((a, b) => a - b);
+};
+
+const extractResourceProjectIds = (data: Record<string, unknown> | null | undefined): number[] => {
+  if (!data || typeof data !== 'object') return [];
+  const merged = [
+    ...normalizeProjectIds(data.nexus_projetos_ids),
+    ...normalizeProjectIds(data.nexusProjectIds),
+    ...normalizeProjectIds(data.nexus_projeto_id),
+    ...normalizeProjectIds(data.nexusProjectId),
+  ];
+  return Array.from(new Set(merged)).sort((a, b) => a - b);
 };
 
 export const verifyFirebaseBearerToken = async (
@@ -243,21 +259,57 @@ const resolveAuthorizedProjectsOnServer = async (
   const authorizedPlanIds = new Set<string>();
   const authorizedCourseIds = new Set<string>();
   const authorizedClassIds = new Set<string>();
+  const activeUpsellProductIds = new Set<string>();
+  const activeAddonTargets = {
+    plans: new Set<string>(),
+    onlineCourses: new Set<string>(),
+    presentialClasses: new Set<string>(),
+  };
+  const unionIds = new Set<number>();
 
   const accessArr = Array.isArray(userData.access) ? userData.access : [];
-  for (const rawItem of accessArr) {
+  const productsArr = Array.isArray(userData.products) ? userData.products : [];
+  const nexusGrantsArr = Array.isArray(userData.nexusAccesses) ? userData.nexusAccesses : [];
+
+  for (const rawItem of [...accessArr, ...productsArr]) {
     if (!rawItem || typeof rawItem !== 'object') continue;
     const item = rawItem as Record<string, unknown>;
     if (!isEntryActive(item)) continue;
     const targetId = typeof item.targetId === 'string' ? item.targetId.trim() : '';
-    if (!targetId) continue;
 
-    if (item.type === 'plan') {
+    if (item.type === 'plan' && targetId) {
       authorizedPlanIds.add(targetId);
-    } else if (item.type === 'course') {
+    } else if (item.type === 'course' && targetId) {
       authorizedCourseIds.add(targetId);
-    } else if (item.type === 'presential_class') {
+    } else if (item.type === 'presential_class' && targetId) {
       authorizedClassIds.add(targetId);
+    } else if (item.type === 'product' && targetId) {
+      activeUpsellProductIds.add(targetId);
+    } else if (item.type === 'addon_nexus') {
+      if (targetId) activeUpsellProductIds.add(targetId);
+      normalizeProjectIds(item.nexusProjetosIds ?? item.nexus_projetos_ids ?? item.nexusProjectIds)
+        .forEach((id) => unionIds.add(id));
+
+      const targets = item.nexusTargetResources as
+        | { plans?: unknown; onlineCourses?: unknown; presentialClasses?: unknown }
+        | undefined;
+      if (targets && typeof targets === 'object') {
+        if (Array.isArray(targets.plans)) {
+          targets.plans.forEach((id) => {
+            if (typeof id === 'string' && id.trim()) activeAddonTargets.plans.add(id.trim());
+          });
+        }
+        if (Array.isArray(targets.onlineCourses)) {
+          targets.onlineCourses.forEach((id) => {
+            if (typeof id === 'string' && id.trim()) activeAddonTargets.onlineCourses.add(id.trim());
+          });
+        }
+        if (Array.isArray(targets.presentialClasses)) {
+          targets.presentialClasses.forEach((id) => {
+            if (typeof id === 'string' && id.trim()) activeAddonTargets.presentialClasses.add(id.trim());
+          });
+        }
+      }
     }
   }
 
@@ -277,13 +329,86 @@ const resolveAuthorizedProjectsOnServer = async (
     }
   }
 
+  // Acessos individuais Nexus (Cortesia Admin, Compra Upsell, Free Pass) em users/{uid}.nexusAccesses
+  const activeGrantsByResource = new Set<string>(); // `${resourceType}:${resourceId}`
+  for (const rawGrant of nexusGrantsArr) {
+    if (!rawGrant || typeof rawGrant !== 'object') continue;
+    const grant = rawGrant as Record<string, unknown>;
+    if (!isEntryActive(grant)) continue;
+
+    normalizeProjectIds(grant.nexusProjetosIds ?? grant.nexus_projetos_ids ?? grant.nexusProjectIds)
+      .forEach((id) => unionIds.add(id));
+
+    const rType = typeof grant.resourceType === 'string' ? grant.resourceType.trim() : '';
+    const rId = typeof grant.resourceId === 'string' ? grant.resourceId.trim() : '';
+    const pId = typeof grant.productId === 'string' ? grant.productId.trim() : '';
+
+    if (rType && rId) {
+      activeGrantsByResource.add(`${rType}:${rId}`);
+    }
+    if (rId && grant.origin === 'upsell_purchase') {
+      activeUpsellProductIds.add(rId);
+    }
+    if (pId) {
+      activeUpsellProductIds.add(pId);
+    }
+  }
+
   const hasFreePass = await checkUserHasFreePassOnServer(
     dbAdmin,
     userData,
     isAdmin
   );
 
-  const unionIds = new Set<number>();
+  // Helper unificado de autorização Nexus por recurso (alinhado com checkResourceAndNexusAccess)
+  const isResourceNexusAuthorized = (
+    resourceType: 'plan' | 'course' | 'presential_class',
+    resourceId: string,
+    data: Record<string, unknown>,
+    hasDirectTurmaAccess: boolean
+  ): boolean => {
+    if (isAdmin) return true;
+
+    // 1) Liberação individual vigente (Cortesia Admin ou grant explícito para este recurso)
+    if (activeGrantsByResource.has(`${resourceType}:${resourceId}`)) {
+      return true;
+    }
+
+    const nexusMode = data.nexusAccessMode === 'upsell' ? 'upsell' : 'included';
+    const hasTurmaAccess = isResourceAuthorizedForUser(
+      data,
+      userEmail,
+      isAdmin,
+      hasFreePass,
+      hasDirectTurmaAccess
+    );
+
+    // 2) Modo "included" com acesso ativo à turma
+    if (nexusMode === 'included' && hasTurmaAccess) {
+      return true;
+    }
+
+    // 3) Free Pass ativo sem exclusão do Nexus
+    if (hasFreePass && data.nexusExcludeFromFreePass !== true) {
+      return true;
+    }
+
+    // 4) Modo "upsell" com compra ativa do produto ADDON_NEXUS ou target explícito
+    if (nexusMode === 'upsell') {
+      const upsellProdId =
+        typeof data.nexusUpsellProductId === 'string' ? data.nexusUpsellProductId.trim() : '';
+      if (upsellProdId && activeUpsellProductIds.has(upsellProdId)) {
+        return true;
+      }
+      if (resourceType === 'plan' && activeAddonTargets.plans.has(resourceId)) return true;
+      if (resourceType === 'course' && activeAddonTargets.onlineCourses.has(resourceId)) return true;
+      if (resourceType === 'presential_class' && activeAddonTargets.presentialClasses.has(resourceId)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
 
   // Expande recursos vinculados (cursos/turmas dentro de planos autorizados, e curso/turma-mãe dentro de turmas autorizadas)
   if (!isAdmin) {
@@ -331,8 +456,11 @@ const resolveAuthorizedProjectsOnServer = async (
             const masterSnap = await dbAdmin.collection('classes').doc(clsData.masterClassId.trim()).get();
             if (masterSnap.exists) {
               const masterData = (masterSnap.data() || {}) as Record<string, unknown>;
-              if (masterData.acesso_nexus === true) {
-                normalizeProjectIds(masterData.nexus_projetos_ids).forEach((id) => unionIds.add(id));
+              if (
+                masterData.acesso_nexus === true &&
+                isResourceNexusAuthorized('presential_class', classId, masterData, true)
+              ) {
+                extractResourceProjectIds(masterData).forEach((id) => unionIds.add(id));
               }
             }
           }
@@ -353,24 +481,24 @@ const resolveAuthorizedProjectsOnServer = async (
   for (const docSnap of nexusPlansSnap.docs) {
     const data = (docSnap.data() || {}) as Record<string, unknown>;
     const hasDirect = authorizedPlanIds.has(docSnap.id);
-    if (isResourceAuthorizedForUser(data, userEmail, isAdmin, hasFreePass, hasDirect)) {
-      normalizeProjectIds(data.nexus_projetos_ids).forEach((id) => unionIds.add(id));
+    if (isResourceNexusAuthorized('plan', docSnap.id, data, hasDirect)) {
+      extractResourceProjectIds(data).forEach((id) => unionIds.add(id));
     }
   }
 
   for (const docSnap of nexusCoursesSnap.docs) {
     const data = (docSnap.data() || {}) as Record<string, unknown>;
     const hasDirect = authorizedCourseIds.has(docSnap.id);
-    if (isResourceAuthorizedForUser(data, userEmail, isAdmin, hasFreePass, hasDirect)) {
-      normalizeProjectIds(data.nexus_projetos_ids).forEach((id) => unionIds.add(id));
+    if (isResourceNexusAuthorized('course', docSnap.id, data, hasDirect)) {
+      extractResourceProjectIds(data).forEach((id) => unionIds.add(id));
     }
   }
 
   for (const docSnap of nexusClassesSnap.docs) {
     const data = (docSnap.data() || {}) as Record<string, unknown>;
     const hasDirect = authorizedClassIds.has(docSnap.id);
-    if (isResourceAuthorizedForUser(data, userEmail, isAdmin, hasFreePass, hasDirect)) {
-      normalizeProjectIds(data.nexus_projetos_ids).forEach((id) => unionIds.add(id));
+    if (isResourceNexusAuthorized('presential_class', docSnap.id, data, hasDirect)) {
+      extractResourceProjectIds(data).forEach((id) => unionIds.add(id));
     }
   }
 
@@ -433,13 +561,20 @@ export const handleNexusSsoRequest = async (
   const serverAuth = await resolveAuthorizedProjectsOnServer(authUser.uid);
   const authorizedSet = new Set(serverAuth.projetosLiberados);
 
-  // Interseção estrita com os projetos verificados no Firestore para evitar adulteração no cliente
+  // União sem duplicatas de todos os projetos ativos do aluno (Planos/Super Combos, Cursos, Turmas, Add-ons e Cortesias)
+  // permitindo Histórico Cruzado automático no Assistente Nexus, com validação estrita no servidor para impedir escalação.
   let finalProjetos: number[];
   if (serverAuth.isAdmin) {
-    finalProjetos = reqProjetos.length > 0 ? reqProjetos : serverAuth.projetosLiberados;
-  } else if (reqProjetos.length > 0) {
-    finalProjetos = reqProjetos.filter((id) => authorizedSet.has(id));
+    finalProjetos = Array.from(new Set([...reqProjetos, ...serverAuth.projetosLiberados])).sort(
+      (a, b) => a - b
+    );
   } else {
+    if (reqProjetos.length > 0 && !reqProjetos.some((id) => authorizedSet.has(id))) {
+      throw new NexusServiceError(
+        'Nenhum projeto do Assistente NEXUS liberado para este recurso na conta do aluno.',
+        403
+      );
+    }
     finalProjetos = serverAuth.projetosLiberados;
   }
 

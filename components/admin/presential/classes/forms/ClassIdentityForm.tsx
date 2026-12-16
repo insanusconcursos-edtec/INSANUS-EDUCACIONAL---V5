@@ -8,6 +8,11 @@ import { courseService } from '../../../../../services/courseService';
 import { OnlineCourse } from '../../../../../types/course';
 import { AutentiqueIntegrationFields } from './AutentiqueIntegrationFields';
 import { NexusIntegrationFields } from '../../../nexus/NexusIntegrationFields';
+import { MentoriaTabConfigCard } from '../../../nexus/MentoriaTabConfigCard';
+import {
+  DEFAULT_NEXUS_MENTORIA_TAB_NAME,
+  getNexusMentoriaTabLabel,
+} from '../../../../../services/nexusService';
 
 interface ClassIdentityFormProps {
   data: Partial<Class>;
@@ -907,14 +912,76 @@ export const ClassIdentityForm: React.FC<ClassIdentityFormProps> = ({
         <AutentiqueIntegrationFields data={data} onChange={onChange} />
 
         {/* Integração Assistente NEXUS */}
-        <div className="col-span-2">
+        <div className="col-span-2 space-y-4">
           <NexusIntegrationFields
             acessoNexus={data.acesso_nexus}
             nexusProjetosIds={data.nexus_projetos_ids}
             turmaSimuladosNexusId={data.turma_simulados_nexus_id}
+            nexusAccessMode={data.nexusAccessMode}
+            nexusUpsellProductId={data.nexusUpsellProductId}
+            nexusExcludeFromFreePass={data.nexusExcludeFromFreePass}
+            nexusVslPandaUrl={data.nexusVslPandaUrl}
             simulatedClasses={simulatedClasses}
-            onChange={(nexusUpdates) => onChange(nexusUpdates)}
+            onChange={(nexusUpdates) =>
+              onChange({
+                ...nexusUpdates,
+                ...(nexusUpdates.acesso_nexus === false ? { mentoriaTabEnabled: false } : {}),
+              })
+            }
           />
+
+          {/* Visibilidade das Abas Nativas & Prévia das Abas */}
+          <div className="rounded-xl bg-[#0C0D10] border border-white/[0.08] p-4 space-y-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="z-kicker">VISIBILIDADE DAS ABAS NATIVAS &amp; PRÉVIA DAS ABAS</span>
+            </div>
+
+            {/* Prévia das Abas da Turma */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 z-scrollbar">
+              {[
+                { key: 'schedule', label: 'CRONOGRAMA', nexus: false },
+                { key: 'planning', label: 'PLANEJAMENTO', nexus: false },
+                { key: 'teaching', label: 'ÁREA DE ENSINO', nexus: false },
+                ...(data.acesso_nexus && data.mentoriaTabEnabled
+                  ? [
+                      {
+                        key: 'mentoria',
+                        label: getNexusMentoriaTabLabel(data),
+                        nexus: true,
+                      },
+                    ]
+                  : []),
+                { key: 'live', label: 'EVENTOS AO VIVO', nexus: false },
+                ...(data.linkedSimulatedId
+                  ? [{ key: 'simulados', label: 'SIMULADOS', nexus: false }]
+                  : []),
+              ].map((tab) => (
+                <div
+                  key={tab.key}
+                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider whitespace-nowrap border flex items-center gap-1.5 shrink-0 ${
+                    tab.nexus
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                      : 'bg-[#12141A] border-white/[0.08] text-[#A1A1AA]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.nexus && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[8px] font-black">
+                      NEXUS
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <MentoriaTabConfigCard
+              acessoNexus={Boolean(data.acesso_nexus)}
+              enabled={Boolean(data.mentoriaTabEnabled)}
+              tabName={data.mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME}
+              onChange={(updates) => onChange(updates)}
+              compact
+            />
+          </div>
         </div>
 
         {/* SEGURANÇA E FREE PASS */}

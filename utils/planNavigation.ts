@@ -3,6 +3,7 @@ import {
   NativePlanTabId,
   PlanPresentialSharedTabKey
 } from '../types/plan';
+import { isNexusMentoriaTabVisible } from '../services/nexusService';
 
 export interface NativePlanTabMeta {
   id: NativePlanTabId;
@@ -145,8 +146,22 @@ export const getPresentialKeyFromQueryTab = (
 };
 
 /**
- * Se a rotina nativa estiver desativada/oculta ou o plano usar o cronograma/metas
- * de uma turma presencial, o aluno NÃO deve ser redirecionado automaticamente para Mentoria
+ * Indica que o Plano opera primariamente como sala de Mentoria/Assistente Nexus
+ * sem ciclos de estudo de disciplinas cadastrados (ex.: PROJETO NEXUS — PM/AC ou SUPER COMBO).
+ */
+export const isNexusMentoriaPrimaryPlan = (
+  plan: Partial<Plan> | null | undefined
+): boolean => {
+  if (!plan) return false;
+  if (!isNexusMentoriaTabVisible(plan)) return false;
+  const hasCycles = Array.isArray(plan.cycles) && plan.cycles.length > 0;
+  return !hasCycles;
+};
+
+/**
+ * Se a rotina nativa estiver desativada/oculta, o plano usar o cronograma/metas
+ * de uma turma presencial ou for um plano puramente de Mentoria Nexus sem ciclos,
+ * o aluno NÃO deve ser redirecionado automaticamente para a mentoria legada
  * por causa de rotina semanal zerada.
  */
 export const shouldBypassPlanRoutineOnboarding = (
@@ -157,6 +172,9 @@ export const shouldBypassPlanRoutineOnboarding = (
   if (isNativePlanTabHidden(plan, 'CONFIG')) return true;
   if (isNativePlanTabHidden(plan, 'MENTORSHIP')) return true;
   if (isPresentialTabShared(plan, 'dailyGoals') || isPresentialTabShared(plan, 'schedule')) {
+    return true;
+  }
+  if (isNexusMentoriaPrimaryPlan(plan)) {
     return true;
   }
   return false;
@@ -170,6 +188,15 @@ export const getDefaultPlanLandingPath = (
 ): string => {
   if (!plan) return '/app/dashboard';
 
+  // Planos puramente de Mentoria Nexus (sem ciclos regulares e sem metas presenciais) abrem direto na aba Mentoria Nexus
+  if (
+    isNexusMentoriaPrimaryPlan(plan) &&
+    !isPresentialTabShared(plan, 'dailyGoals') &&
+    !isPresentialTabShared(plan, 'schedule')
+  ) {
+    return '/app/dashboard?tab=nexus_mentoria';
+  }
+
   if (!isNativePlanTabHidden(plan, 'TODAY')) return '/app/dashboard';
   if (isPresentialTabShared(plan, 'dailyGoals')) return '/app/dashboard?tab=presential_daily';
   if (isPresentialTabShared(plan, 'schedule')) return '/app/dashboard?tab=presential_schedule';
@@ -177,6 +204,7 @@ export const getDefaultPlanLandingPath = (
   if (isPresentialTabShared(plan, 'planning')) return '/app/dashboard?tab=presential_planning';
   if (!isNativePlanTabHidden(plan, 'EDICT')) return '/app/edict';
   if (!isNativePlanTabHidden(plan, 'MENTORSHIP')) return '/app/dashboard?tab=mentorship';
+  if (isNexusMentoriaTabVisible(plan)) return '/app/dashboard?tab=nexus_mentoria';
   if (isPresentialTabShared(plan, 'teaching')) return '/app/dashboard?tab=presential_teaching';
 
   const firstLinkedCourse = (plan.linkedCourses || []).find((lc) => lc.courseId);
@@ -221,6 +249,9 @@ export const isCurrentPlanLocationAllowed = (
     }
     if (activeTabParam === 'mentorship') {
       return !isNativePlanTabHidden(plan, 'MENTORSHIP');
+    }
+    if (activeTabParam === 'nexus_mentoria') {
+      return isNexusMentoriaTabVisible(plan);
     }
     if (activeTabParam === 'call') {
       return !isNativePlanTabHidden(plan, 'CALL');

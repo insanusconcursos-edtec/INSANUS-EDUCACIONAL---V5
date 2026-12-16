@@ -39,7 +39,8 @@ import {
   CheckCircle,
   Target,
   BookOpen,
-  GraduationCap
+  GraduationCap,
+  Sparkles
 } from 'lucide-react';
 import { StudentCourseEdital } from './edital/StudentCourseEdital';
 import { CourseReviewDashboard } from './reviews/CourseReviewDashboard';
@@ -61,11 +62,23 @@ import {
   getCoursePresentialTabLabel,
   computeCoursePresentialPendingDailyCount
 } from '../../../utils/courseNavigation';
-import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  hasNexusIntegration,
+  extractResourceNexusProjectIds,
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds,
+  getNexusAccessMode,
+  getNexusMentoriaTabLabel,
+  isNexusMentoriaTabVisible
+} from '../../../services/nexusService';
+import { checkUserHasFreePass } from '../../../src/utils/freePassUtils';
 import {
   NexusTriggerButton,
   NexusFullscreenOverlay
 } from '../nexus/NexusFullscreenOverlay';
+import { NexusUpsellVslModal } from '../nexus/NexusUpsellVslModal';
+import { ExpiredTurmaNexusBanner } from '../nexus/ExpiredTurmaNexusBanner';
+import { StudentMentoriaTabView } from '../nexus/StudentMentoriaTabView';
 import toast from 'react-hot-toast';
 
 interface CourseDetailsProps {
@@ -77,7 +90,7 @@ interface CourseDetailsProps {
 export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDetailsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
 
   // Mantém os metadados do curso sempre sincronizados com o Firestore
   const [effectiveCourse, setEffectiveCourse] = useState<OnlineCourse>(course);
@@ -89,9 +102,49 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
   // Aba ativa do aluno (nativas + abas compartilhadas da turma presencial)
   const [activeTab, setActiveTab] = useState<CourseStudentTabId>('MODULES');
   const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
+  const [isNexusUpsellModalOpen, setIsNexusUpsellModalOpen] = useState(false);
+  const [hasFreePass, setHasFreePass] = useState(false);
+  const [activeCrossProjectIds, setActiveCrossProjectIds] = useState<number[]>([]);
   const [courseAnnouncements, setCourseAnnouncements] = useState<Announcement[]>([]);
   const [activePopUpAnnouncement, setActivePopUpAnnouncement] = useState<Announcement | null>(null);
   const [focusTopicId, setFocusTopicId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!userData) {
+      setHasFreePass(false);
+      setActiveCrossProjectIds([]);
+      return;
+    }
+    Promise.all([
+      checkUserHasFreePass(currentUser || userData, userData).catch(() => false),
+      getUserActiveCrossNexusProjectIds(userData).catch(() => [] as number[])
+    ]).then(([fp, crossIds]) => {
+      if (active) {
+        setHasFreePass(fp);
+        setActiveCrossProjectIds(crossIds);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, userData]);
+
+  const accessResult = useMemo(
+    () =>
+      checkResourceAndNexusAccess(userData, effectiveCourse, {
+        resourceType: 'course',
+        hasFreePass,
+        activeCrossProjectIds
+      }),
+    [userData, effectiveCourse, hasFreePass, activeCrossProjectIds]
+  );
+
+  // Quando o curso é aberto dentro de um plano ativo, o acesso às aulas segue o plano;
+  // fora do plano, bloqueia os módulos caso a turma tenha expirado mas o Nexus siga ativo.
+  const isTurmaExpiredNexusOnly = !isInsidePlan && accessResult.isNexusOnlyAccess;
+  const expiredTurmaMessage =
+    'Seu acesso às aulas desta turma expirou. Renove para desbloquear os módulos — seu Assistente Nexus continua ativo!';
 
   // Estrutura nativa do Curso Online
   const [modules, setModules] = useState<CourseModule[]>([]);
@@ -429,10 +482,20 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
       icon: React.ComponentType<{ size?: number; className?: string }>;
       badge?: number;
       badgeTone?: 'amber' | 'red';
+      locked?: boolean;
     }> = [];
 
     if (isModulesTabVisible) {
       list.push({ id: 'MODULES', label: 'Módulos do Curso', icon: LayoutList });
+    }
+
+    if (isNexusMentoriaTabVisible(effectiveCourse) && isTabAllowedByParentPlan('MENTORIA')) {
+      list.push({
+        id: 'MENTORIA',
+        label: getNexusMentoriaTabLabel(effectiveCourse),
+        icon: Sparkles,
+        locked: !accessResult.acessoNexusAtivo
+      });
     }
 
     if (
@@ -536,7 +599,8 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
     isTabAllowedByParentPlan,
     presentialDailyBadgeCount,
     courseLiveEvents.length,
-    unreadAnnouncementsCount
+    unreadAnnouncementsCount,
+    accessResult.acessoNexusAtivo
   ]);
 
   // Garante seleção automática da primeira aba visível caso a aba atual tenha sido ocultada
@@ -877,6 +941,10 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                 <button
                   type="button"
                   onClick={() => {
+                    if (isTurmaExpiredNexusOnly) {
+                      toast.error(expiredTurmaMessage);
+                      return;
+                    }
                     if (isMaintenance) {
                       toast.error(
                         effectiveCourse.maintenanceMode?.message ||
@@ -887,13 +955,23 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                     handleContinue();
                   }}
                   className={
-                    isMaintenance
-                      ? 'z-btn-secondary opacity-50 cursor-not-allowed !min-h-[42px] !px-6 uppercase tracking-wider shrink-0'
+                    isMaintenance || isTurmaExpiredNexusOnly
+                      ? 'z-btn-secondary opacity-60 cursor-not-allowed !min-h-[42px] !px-6 uppercase tracking-wider shrink-0'
                       : 'z-btn-hero !min-h-[42px] !px-6 uppercase tracking-wider shrink-0'
                   }
                 >
-                  <PlayCircle size={17} strokeWidth={2.2} />
-                  <span>{progress > 0 ? 'CONTINUAR ESTUDOS' : 'INICIAR CURSO'}</span>
+                  {isTurmaExpiredNexusOnly ? (
+                    <Lock size={16} strokeWidth={2.2} className="text-amber-400" />
+                  ) : (
+                    <PlayCircle size={17} strokeWidth={2.2} />
+                  )}
+                  <span>
+                    {isTurmaExpiredNexusOnly
+                      ? 'AULAS EXPIRADAS'
+                      : progress > 0
+                      ? 'CONTINUAR ESTUDOS'
+                      : 'INICIAR CURSO'}
+                  </span>
                 </button>
               )}
 
@@ -977,6 +1055,9 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                     }`}
                   />
                   <span>{tab.label}</span>
+                  {tab.locked && (
+                    <Lock size={12} className="text-[#A1A1AA] shrink-0" />
+                  )}
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
                     <span
                       className={`z-num text-[10px] font-bold px-1.5 py-0.5 rounded-md border leading-none ${
@@ -993,12 +1074,30 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
             })}
           </div>
 
-          {hasNexusIntegration(effectiveCourse) && (
-            <div className="pb-2.5 shrink-0">
-              <NexusTriggerButton onClick={() => setIsNexusOverlayOpen(true)} />
-            </div>
-          )}
+          {hasNexusIntegration(effectiveCourse) &&
+            (accessResult.acessoNexusAtivo || accessResult.isNexusUpsellLocked) && (
+              <div className="pb-2.5 shrink-0">
+                <NexusTriggerButton
+                  locked={!accessResult.acessoNexusAtivo}
+                  onClick={() => {
+                    if (accessResult.acessoNexusAtivo) {
+                      setIsNexusOverlayOpen(true);
+                    } else {
+                      setIsNexusUpsellModalOpen(true);
+                    }
+                  }}
+                />
+              </div>
+            )}
         </div>
+
+        {/* AVISO ELEGANTE: TURMA EXPIRADA + ASSISTENTE NEXUS ATIVO */}
+        {isTurmaExpiredNexusOnly && (
+          <ExpiredTurmaNexusBanner
+            resourceTitle={effectiveCourse.title}
+            onOpenNexus={() => setIsNexusOverlayOpen(true)}
+          />
+        )}
 
         {/* CONTEÚDO CONDICIONAL DA ABA ATIVA */}
         <div>
@@ -1020,11 +1119,37 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                 selectedGroupId={selectedGroupId}
                 onSelectGroup={setSelectedGroupId}
                 onSelectModule={setSelectedModule}
-                isMaintenance={isMaintenance}
-                maintenanceMessage={effectiveCourse.maintenanceMode?.message}
+                isMaintenance={isMaintenance || isTurmaExpiredNexusOnly}
+                maintenanceMessage={
+                  isTurmaExpiredNexusOnly
+                    ? expiredTurmaMessage
+                    : effectiveCourse.maintenanceMode?.message
+                }
                 emptyMessage="Nenhum módulo ou bloco disponível neste curso."
               />
             )
+          ) : activeTab === 'MENTORIA' && isNexusMentoriaTabVisible(effectiveCourse) ? (
+            <StudentMentoriaTabView
+              resourceType="course"
+              resourceId={effectiveCourse.id}
+              resourceTitle={effectiveCourse.title}
+              resourceCoverUrl={effectiveCourse.coverUrl}
+              tabName={effectiveCourse.mentoriaTabName}
+              acessoNexusAtivo={accessResult.acessoNexusAtivo}
+              nexusAccessMode={getNexusAccessMode(effectiveCourse)}
+              nexusUpsellProductId={effectiveCourse.nexusUpsellProductId}
+              onOpenUpsellModal={() => setIsNexusUpsellModalOpen(true)}
+            />
+          ) : isTurmaExpiredNexusOnly ? (
+            <div className="z-card p-8 text-center space-y-2">
+              <Lock size={22} className="mx-auto text-amber-400" />
+              <p className="text-sm font-semibold text-[#F4F4F5]">
+                Conteúdo desta aba bloqueado por expiração da turma
+              </p>
+              <p className="text-xs text-[#A1A1AA] max-w-lg mx-auto">
+                {expiredTurmaMessage}
+              </p>
+            </div>
           ) : activeTab === 'PRESENTIAL_DAILY_GOALS' ? (
             loadingPresential ? (
               <div className="flex items-center justify-center py-16 gap-3 text-zinc-400 text-xs font-bold uppercase tracking-widest">
@@ -1213,13 +1338,25 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
       </div>
 
       {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS (PRESERVADO EM MEMÓRIA APÓS 1ª ABERTURA) */}
-      {hasNexusIntegration(effectiveCourse) && (
+      {hasNexusIntegration(effectiveCourse) && accessResult.acessoNexusAtivo && (
         <NexusFullscreenOverlay
           isOpen={isNexusOverlayOpen}
           onClose={() => setIsNexusOverlayOpen(false)}
           resourceTitle={effectiveCourse.title}
-          projectIds={normalizeNexusProjectIds(effectiveCourse.nexus_projetos_ids)}
+          projectIds={extractResourceNexusProjectIds(effectiveCourse)}
           minimizeLabel="Minimizar / Voltar ao Curso"
+        />
+      )}
+
+      {/* MODAL CINEMATOGRÁFICO DE VSL PARA UPSELL DO ASSISTENTE NEXUS */}
+      {hasNexusIntegration(effectiveCourse) && accessResult.isNexusUpsellLocked && (
+        <NexusUpsellVslModal
+          isOpen={isNexusUpsellModalOpen}
+          onClose={() => setIsNexusUpsellModalOpen(false)}
+          resourceTitle={effectiveCourse.title}
+          upsellProductId={effectiveCourse.nexusUpsellProductId}
+          vslPandaUrl={effectiveCourse.nexusVslPandaUrl}
+          onUnlocked={() => setIsNexusOverlayOpen(true)}
         />
       )}
 

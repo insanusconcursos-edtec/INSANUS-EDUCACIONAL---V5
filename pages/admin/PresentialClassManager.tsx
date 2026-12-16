@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Calendar, Users, DollarSign, BookOpen, Clock, LayoutDashboard, Monitor, FileCheck2, Trophy } from 'lucide-react';
+import { ArrowLeft, Calendar, Users, DollarSign, BookOpen, Clock, LayoutDashboard, Monitor, FileCheck2, Trophy, Sparkles } from 'lucide-react';
 import { classService } from '../../services/classService';
 import { curriculumService } from '../../services/curriculumService';
 import { teacherService } from '../../services/teacherService';
@@ -17,6 +17,8 @@ import { ScheduleTab } from '../../components/admin/presential/classes/manager/S
 import { PedagogicalPlanning } from '../../components/admin/presential/classes/manager/planning/PedagogicalPlanning';
 import { TeachingEnvironment } from '../../components/admin/presential/classes/manager/teaching/TeachingEnvironment';
 import { StudentsTab } from '../../components/admin/presential/classes/manager/StudentsTab';
+import { AdminMentoriaContentManager } from '../../components/admin/nexus/AdminMentoriaContentManager';
+import { getNexusMentoriaTabLabel, isNexusMentoriaTabVisible } from '../../services/nexusService';
 import { formatSafeDateLocal } from '../../utils/dateUtils';
 
 const PresentialClassManager: React.FC = () => {
@@ -39,7 +41,7 @@ const PresentialClassManager: React.FC = () => {
     const tab = searchParams.get('tab');
     if (tab) {
       // Find matching tab ID (case-insensitive)
-      const tabIds = ['overview', 'remuneration', 'subjects', 'schedule', 'PLANNING', 'TEACHING', 'students'];
+      const tabIds = ['overview', 'remuneration', 'subjects', 'schedule', 'PLANNING', 'TEACHING', 'MENTORIA', 'students'];
       const matchedTab = tabIds.find(id => id.toLowerCase() === tab.toLowerCase());
       if (matchedTab) {
         setActiveTab(matchedTab);
@@ -248,6 +250,16 @@ const PresentialClassManager: React.FC = () => {
             />
           </div>
         );
+      case 'MENTORIA':
+        if (!isNexusMentoriaTabVisible(currentClass)) return null;
+        return (
+          <AdminMentoriaContentManager
+            resourceType="presential_class"
+            resourceId={currentClass.id}
+            resourceTitle={currentClass.name}
+            tabName={currentClass.mentoriaTabName}
+          />
+        );
       case 'PLANNING':
         return (
           <div className="space-y-6 animate-in fade-in duration-500">
@@ -369,6 +381,15 @@ const PresentialClassManager: React.FC = () => {
             { id: 'schedule', label: 'Cronograma', icon: <Calendar className="w-4 h-4" /> },
             { id: 'PLANNING', label: 'Planejamento', icon: <LayoutDashboard className="w-4 h-4" /> },
             { id: 'TEACHING', label: 'Ambiente de Ensino', icon: <Monitor className="w-4 h-4" /> },
+            ...(isNexusMentoriaTabVisible(currentClass)
+              ? [
+                  {
+                    id: 'MENTORIA',
+                    label: getNexusMentoriaTabLabel(currentClass),
+                    icon: <Sparkles className="w-4 h-4 text-emerald-400" />,
+                  },
+                ]
+              : []),
             { id: 'students', label: 'Alunos', icon: <Users className="w-4 h-4" /> },
           ].map((tab) => (
             <button

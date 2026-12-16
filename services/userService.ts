@@ -32,9 +32,50 @@ import { LinkedResources } from '../types/product';
 
 // === TYPES ===
 
+export type NexusAccessOrigin = 'upsell_purchase' | 'admin_courtesy' | 'free_pass';
+export type NexusAccessResourceType = 'course' | 'plan' | 'presential_class' | 'product';
+
+export interface NexusAccessGrant {
+  id: string;
+  resourceType: NexusAccessResourceType;
+  resourceId: string;
+  resourceTitle: string;
+  origin: NexusAccessOrigin;
+  isLifetime: boolean;
+  days: number | null;
+  grantedAt: Timestamp | string;
+  expiresAt: Timestamp | string | null; // null quando vitalício; independente do prazo da turma
+  isActive: boolean;
+  productId?: string | null;
+  offerId?: string | null;
+  sourceProductAccessId?: string | null;
+  nexusProjetosIds?: number[];
+  nexusTargetResources?: {
+    plans?: string[];
+    onlineCourses?: string[];
+    presentialClasses?: string[];
+  };
+  revokedAt?: Timestamp | string | null;
+  grantedBy?: string | null;
+}
+
+export interface GrantStudentNexusAccessPayload {
+  resourceType: NexusAccessResourceType;
+  resourceId: string;
+  resourceTitle: string;
+  days: number | null;
+  isLifetime: boolean;
+  origin?: NexusAccessOrigin;
+  productId?: string | null;
+  offerId?: string | null;
+  sourceProductAccessId?: string | null;
+  nexusProjetosIds?: number[];
+  grantedBy?: string | null;
+}
+
 export interface AccessItem {
   id: string; // Unique ID for this specific access grant
-  type: 'plan' | 'simulated_class' | 'course' | 'presential_class' | 'live_events' | 'product' | 'presential_event';
+  type: 'plan' | 'simulated_class' | 'course' | 'presential_class' | 'live_events' | 'product' | 'presential_event' | 'addon_nexus';
   targetId: string; // The ID of the Plan, Simulated Class, Course or Product
   title: string;
   days: number;
@@ -44,6 +85,12 @@ export interface AccessItem {
   isScholarship?: boolean;
   tictoId?: string;
   sourceProductId?: string; // ID do Produto (Combo) que deu origem a este acesso
+  nexusProjetosIds?: number[];
+  nexusTargetResources?: {
+    plans?: string[];
+    onlineCourses?: string[];
+    presentialClasses?: string[];
+  };
 }
 
 export interface UserCourseAccess {
@@ -65,8 +112,11 @@ export interface Student {
   photoUrl?: string;
   photo?: string;
   allowManualGeneration?: boolean;
+  freePass?: boolean;
+  isFreePass?: boolean;
   access: AccessItem[];
   products?: AccessItem[]; // Array of products (combos) released to the user
+  nexusAccesses?: NexusAccessGrant[]; // Acessos diretos individuais ao Assistente Nexus (independentes da turma)
   courses?: UserCourseAccess[]; // Separate array for Online Courses (Legacy/Alternative)
   isolatedProducts?: string[]; // Array of isolated product IDs (e.g., live events)
   
@@ -615,10 +665,35 @@ export const revokeStudentAccess = async (uid: string, accessId: string) => {
     return item;
   });
 
-  await updateDoc(userRef, { 
+  const currentNexusAccesses = (student.nexusAccesses || []) as NexusAccessGrant[];
+  let nexusChanged = false;
+  const updatedNexusAccesses = currentNexusAccesses.map(grant => {
+    const isLinkedProductRevoke =
+      itemToRevoke.type === 'product' &&
+      (grant.sourceProductAccessId === itemToRevoke.id ||
+        (grant.productId && grant.productId === itemToRevoke.targetId && grant.origin === 'upsell_purchase'));
+
+    if (isLinkedProductRevoke && grant.isActive !== false) {
+      nexusChanged = true;
+      return {
+        ...grant,
+        isActive: false,
+        revokedAt: Timestamp.now()
+      };
+    }
+    return grant;
+  });
+
+  const updatePayload: Record<string, any> = {
     access: updatedAccess,
     products: updatedProducts
-  });
+  };
+
+  if (nexusChanged) {
+    updatePayload.nexusAccesses = updatedNexusAccesses;
+  }
+
+  await updateDoc(userRef, sanitizeData(updatePayload));
 
   // --- NEW: REMOVER DO COURSE_ENROLLMENTS SE FOR CURSO ---
   if (itemToRevoke.type === 'course') {
@@ -778,6 +853,255 @@ export const updateStudentAccessDates = async (uid: string, accessId: string, st
       console.error("Erro ao atualizar registro de matrícula:", error);
     }
   }
+};
+
+// --- ACESSOS DIRETOS ASSISTENTE NEXUS (INDEPENDENTES DA TURMA) ---
+
+const parseOptionalDate = (dateVal: any): Date | null => {
+  if (!dateVal) return null;
+  if (dateVal instanceof Date) return isNaN(dateVal.getTime()) ? null : dateVal;
+  if (typeof dateVal.toDate === 'function') {
+    const d = dateVal.toDate();
+    return d instanceof Date && !isNaN(d.getTime()) ? d : null;
+  }
+  if (typeof dateVal === 'object') {
+    if (typeof dateVal.seconds === 'number') return new Date(dateVal.seconds * 1000);
+    if (typeof dateVal._seconds === 'number') return new Date(dateVal._seconds * 1000);
+  }
+  if (typeof dateVal === 'string' && dateVal.trim() !== '') {
+    const d = new Date(dateVal);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
+
+export const grantStudentNexusAccess = async (
+  uid: string,
+  payload: GrantStudentNexusAccessPayload
+): Promise<NexusAccessGrant> => {
+  if (!uid || !payload.resourceId || !payload.resourceTitle?.trim()) {
+    throw new Error('Dados inválidos para liberação do Assistente Nexus.');
+  }
+
+  const isLifetime = Boolean(payload.isLifetime);
+  let normalizedDays: number | null = null;
+  let expiresAt: Timestamp | null = null;
+
+  if (!isLifetime) {
+    const parsedDays = Math.floor(Number(payload.days));
+    if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 36500) {
+      throw new Error('Informe um prazo de acesso válido entre 1 e 36.500 dias.');
+    }
+    normalizedDays = parsedDays;
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + parsedDays);
+    expiresAt = Timestamp.fromDate(endDate);
+  }
+
+  const userRef = doc(db, 'users', uid);
+  const userSnap = await getDoc(userRef);
+  if (!userSnap.exists()) {
+    throw new Error('Aluno não encontrado.');
+  }
+
+  const student = userSnap.data() as Student;
+  const currentGrants = Array.isArray(student.nexusAccesses) ? [...student.nexusAccesses] : [];
+  const origin: NexusAccessOrigin = payload.origin || 'admin_courtesy';
+  const nowTs = Timestamp.now();
+
+  const normalizedProjetosIds = Array.isArray(payload.nexusProjetosIds)
+    ? Array.from(
+        new Set(
+          payload.nexusProjetosIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0)
+        )
+      )
+    : [];
+
+  const existingCourtesyIndex =
+    origin === 'admin_courtesy'
+      ? currentGrants.findIndex(
+          (g) =>
+            g.origin === 'admin_courtesy' &&
+            g.resourceType === payload.resourceType &&
+            g.resourceId === payload.resourceId
+        )
+      : -1;
+
+  const newGrant: NexusAccessGrant = {
+    id: existingCourtesyIndex >= 0 ? currentGrants[existingCourtesyIndex].id : crypto.randomUUID(),
+    resourceType: payload.resourceType,
+    resourceId: payload.resourceId,
+    resourceTitle: payload.resourceTitle.trim(),
+    origin,
+    isLifetime,
+    days: normalizedDays,
+    grantedAt: nowTs,
+    expiresAt,
+    isActive: true,
+    productId: payload.productId || null,
+    offerId: payload.offerId || null,
+    sourceProductAccessId: payload.sourceProductAccessId || null,
+    nexusProjetosIds: normalizedProjetosIds,
+    revokedAt: null,
+    grantedBy: payload.grantedBy || mainAuth.currentUser?.email || null
+  };
+
+  if (existingCourtesyIndex >= 0) {
+    currentGrants[existingCourtesyIndex] = newGrant;
+  } else {
+    currentGrants.push(newGrant);
+  }
+
+  await updateDoc(userRef, sanitizeData({ nexusAccesses: currentGrants }));
+  return newGrant;
+};
+
+export const revokeStudentNexusAccess = async (uid: string, grantId: string): Promise<void> => {
+  if (!uid || !grantId) return;
+
+  const userRef = doc(db, 'users', uid);
+  const userSnap = await getDoc(userRef);
+  if (!userSnap.exists()) return;
+
+  const student = userSnap.data() as Student;
+  const currentGrants = Array.isArray(student.nexusAccesses) ? student.nexusAccesses : [];
+  const currentAccess = Array.isArray(student.access) ? student.access : [];
+
+  let grantsChanged = false;
+  const nowTs = Timestamp.now();
+
+  const updatedGrants = currentGrants.map((grant) => {
+    if (grant.id === grantId && grant.isActive !== false) {
+      grantsChanged = true;
+      return {
+        ...grant,
+        isActive: false,
+        revokedAt: nowTs
+      };
+    }
+    return grant;
+  });
+
+  // Se o grantId pertencer a um registro legado/paralelo de 'addon_nexus' em student.access,
+  // revoga SOMENTE esse item 'addon_nexus', preservando 100% das matrículas regulares (Regra R08).
+  let accessChanged = false;
+  const updatedAccess = currentAccess.map((item) => {
+    if (item.type === 'addon_nexus' && item.id === grantId && item.isActive !== false) {
+      accessChanged = true;
+      return {
+        ...item,
+        isActive: false
+      };
+    }
+    return item;
+  });
+
+  if (!grantsChanged && !accessChanged) return;
+
+  const updatePayload: Record<string, any> = {};
+  if (grantsChanged) updatePayload.nexusAccesses = updatedGrants;
+  if (accessChanged) updatePayload.access = updatedAccess;
+
+  await updateDoc(userRef, sanitizeData(updatePayload));
+};
+
+export const extendStudentNexusAccess = async (
+  uid: string,
+  grantId: string,
+  options: { additionalDays?: number; makeLifetime?: boolean }
+): Promise<void> => {
+  if (!uid || !grantId) throw new Error('Parâmetros inválidos para extensão do acesso Nexus.');
+
+  const makeLifetime = Boolean(options.makeLifetime);
+  let normalizedAdditionalDays = 0;
+
+  if (!makeLifetime) {
+    normalizedAdditionalDays = Math.floor(Number(options.additionalDays));
+    if (!Number.isFinite(normalizedAdditionalDays) || normalizedAdditionalDays < 1 || normalizedAdditionalDays > 36500) {
+      throw new Error('Informe um número válido de dias adicionais (1 a 36.500).');
+    }
+  }
+
+  const userRef = doc(db, 'users', uid);
+  const userSnap = await getDoc(userRef);
+  if (!userSnap.exists()) throw new Error('Aluno não encontrado.');
+
+  const student = userSnap.data() as Student;
+  const currentGrants = Array.isArray(student.nexusAccesses) ? student.nexusAccesses : [];
+  const currentAccess = Array.isArray(student.access) ? student.access : [];
+  const now = new Date();
+
+  let grantsChanged = false;
+  const updatedGrants = currentGrants.map((grant) => {
+    if (grant.id !== grantId) return grant;
+    grantsChanged = true;
+
+    if (makeLifetime) {
+      return {
+        ...grant,
+        isLifetime: true,
+        days: null,
+        expiresAt: null,
+        isActive: true,
+        revokedAt: null
+      };
+    }
+
+    const currentExp = parseOptionalDate(grant.expiresAt);
+    const baseDate = currentExp && currentExp > now ? currentExp : now;
+    const nextExp = new Date(baseDate);
+    nextExp.setDate(nextExp.getDate() + normalizedAdditionalDays);
+
+    return {
+      ...grant,
+      isLifetime: false,
+      days: (grant.days || 0) + normalizedAdditionalDays,
+      expiresAt: Timestamp.fromDate(nextExp),
+      isActive: true,
+      revokedAt: null
+    };
+  });
+
+  let accessChanged = false;
+  const updatedAccess = currentAccess.map((item) => {
+    if (item.type !== 'addon_nexus' || item.id !== grantId) return item;
+    accessChanged = true;
+
+    if (makeLifetime) {
+      const lifetimeEnd = new Date();
+      lifetimeEnd.setFullYear(lifetimeEnd.getFullYear() + 100);
+      return {
+        ...item,
+        days: -1,
+        diaFim: Timestamp.fromDate(lifetimeEnd),
+        isActive: true
+      };
+    }
+
+    const currentEnd = parseOptionalDate(item.diaFim);
+    const baseDate = currentEnd && currentEnd > now ? currentEnd : now;
+    const nextEnd = new Date(baseDate);
+    nextEnd.setDate(nextEnd.getDate() + normalizedAdditionalDays);
+
+    return {
+      ...item,
+      days: (item.days > 0 ? item.days : 0) + normalizedAdditionalDays,
+      diaFim: Timestamp.fromDate(nextEnd),
+      isActive: true
+    };
+  });
+
+  if (!grantsChanged && !accessChanged) {
+    throw new Error('Registro de acesso Nexus não encontrado.');
+  }
+
+  const updatePayload: Record<string, any> = {};
+  if (grantsChanged) updatePayload.nexusAccesses = updatedGrants;
+  if (accessChanged) updatePayload.access = updatedAccess;
+
+  await updateDoc(userRef, sanitizeData(updatePayload));
 };
 
 // --- CURSOS ONLINE ACCESS ---
@@ -1043,6 +1367,9 @@ export const userService = {
   revokeStudentAccess,
   extendStudentAccess,
   updateStudentAccessDates,
+  grantStudentNexusAccess,
+  revokeStudentNexusAccess,
+  extendStudentNexusAccess,
   toggleCourseAccess,
   updateUserActivePlan,
   syncProductResourcesForStudents,

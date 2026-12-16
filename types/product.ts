@@ -1,4 +1,29 @@
-export type ProductType = 'COMBO' | 'PLANO' | 'TURMA_ONLINE' | 'CURSO_ISOLADO' | 'SIMULADO' | 'EVENTO' | 'EVENTO_PRESENCIAL';
+export type ProductType =
+  | 'COMBO'
+  | 'PLANO'
+  | 'TURMA_ONLINE'
+  | 'CURSO_ISOLADO'
+  | 'SIMULADO'
+  | 'EVENTO'
+  | 'EVENTO_PRESENCIAL'
+  | 'ADDON_NEXUS';
+
+export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
+  COMBO: 'Combo',
+  PLANO: 'Plano',
+  TURMA_ONLINE: 'Turma Online',
+  CURSO_ISOLADO: 'Curso Isolado',
+  SIMULADO: 'Simulado',
+  EVENTO: 'Evento ao Vivo',
+  EVENTO_PRESENCIAL: 'Evento Presencial',
+  ADDON_NEXUS: 'Adicional Assistente Nexus',
+};
+
+export interface NexusTargetResources {
+  plans?: string[];
+  onlineCourses?: string[];
+  presentialClasses?: string[];
+}
 
 export interface LinkedResources {
   plans: string[];
@@ -72,6 +97,10 @@ export interface Product {
   active?: boolean; // Novo: Habilita inativação do produto
   liveEventIds?: string[]; // IDs dos eventos vinculados diretamente
   isFreePass?: boolean; // Se o produto garante acesso Free Pass (Passe Livre)
+  // Configuração específica para produtos ADDON_NEXUS (desbloqueio de projetos/recursos Nexus sem liberar matrícula cheia)
+  nexus_projetos_ids?: number[];
+  nexusProjectIds?: number[];
+  nexusTargetResources?: NexusTargetResources;
   createdAt?: any;
   updatedAt?: any;
 }

@@ -97,6 +97,13 @@ export interface Plan {
   // Integração Assistente NEXUS
   acesso_nexus?: boolean;
   nexus_projetos_ids?: number[];
+  nexusProjectIds?: number[];
   turma_simulados_nexus_id?: string | null;
+  nexusAccessMode?: 'included' | 'upsell';
+  nexusUpsellProductId?: string | null;
+  nexusExcludeFromFreePass?: boolean;
+  nexusVslPandaUrl?: string | null;
+  mentoriaTabEnabled?: boolean;
+  mentoriaTabName?: string;
 }
 

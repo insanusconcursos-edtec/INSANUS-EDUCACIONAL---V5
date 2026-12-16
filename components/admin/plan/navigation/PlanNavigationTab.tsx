@@ -35,6 +35,11 @@ import {
   isPresentialTabShared,
   getPresentialTabLabel
 } from '../../../../utils/planNavigation';
+import { MentoriaTabConfigCard } from '../../nexus/MentoriaTabConfigCard';
+import {
+  DEFAULT_NEXUS_MENTORIA_TAB_NAME,
+  getNexusMentoriaTabLabel,
+} from '../../../../services/nexusService';
 
 interface PlanNavigationTabProps {
   plan: Plan;
@@ -75,6 +80,12 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
     if (plan.isChatDisabled) initial.add('CALL');
     return Array.from(initial);
   });
+  const [mentoriaTabEnabled, setMentoriaTabEnabled] = useState<boolean>(
+    Boolean(plan.acesso_nexus && plan.mentoriaTabEnabled)
+  );
+  const [mentoriaTabName, setMentoriaTabName] = useState<string>(
+    plan.mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME
+  );
 
   const [presentialConfig, setPresentialConfig] = useState<PlanLinkedPresentialConfig>(() => ({
     enabled: Boolean(plan.linkedPresentialConfig?.enabled),
@@ -162,16 +173,20 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
         }
       }
     });
-  }, [plan.id]);
+    setMentoriaTabEnabled(Boolean(plan.acesso_nexus && plan.mentoriaTabEnabled));
+    setMentoriaTabName(plan.mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME);
+  }, [plan.id, plan.acesso_nexus, plan.mentoriaTabEnabled, plan.mentoriaTabName]);
 
   const previewPlanDraft = useMemo<Plan>(
     () => ({
       ...plan,
       hiddenTabs,
       isChatDisabled: hiddenTabs.includes('CALL'),
-      linkedPresentialConfig: presentialConfig
+      linkedPresentialConfig: presentialConfig,
+      mentoriaTabEnabled: Boolean(plan.acesso_nexus && mentoriaTabEnabled),
+      mentoriaTabName: mentoriaTabName || DEFAULT_NEXUS_MENTORIA_TAB_NAME,
     }),
-    [plan, hiddenTabs, presentialConfig]
+    [plan, hiddenTabs, presentialConfig, mentoriaTabEnabled, mentoriaTabName]
   );
 
   const selectedClassObj = useMemo(
@@ -181,7 +196,7 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
 
   // Build exact preview items matching StudentNavbar order
   const previewNavbarItems = useMemo(() => {
-    const list: Array<{ key: string; label: string; source: 'fixed' | 'native' | 'presential' | 'course' }> = [
+    const list: Array<{ key: string; label: string; source: 'fixed' | 'native' | 'presential' | 'course' | 'nexus' }> = [
       { key: 'planos', label: 'PLANOS', source: 'fixed' }
     ];
 
@@ -217,6 +232,13 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
     }
     if (!isNativePlanTabHidden(previewPlanDraft, 'MENTORSHIP')) {
       list.push({ key: 'mentorship', label: 'MENTORIA', source: 'native' });
+    }
+    if (previewPlanDraft.acesso_nexus && previewPlanDraft.mentoriaTabEnabled) {
+      list.push({
+        key: 'nexus_mentoria',
+        label: getNexusMentoriaTabLabel(previewPlanDraft),
+        source: 'nexus'
+      });
     }
     if (!isNativePlanTabHidden(previewPlanDraft, 'CALL')) {
       list.push({ key: 'call', label: 'CALL', source: 'native' });
@@ -357,7 +379,9 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
       await onUpdate({
         hiddenTabs,
         isChatDisabled: hiddenTabs.includes('CALL'),
-        linkedPresentialConfig: cleanedConfig
+        linkedPresentialConfig: cleanedConfig,
+        mentoriaTabEnabled: Boolean(plan.acesso_nexus && mentoriaTabEnabled),
+        mentoriaTabName: mentoriaTabName.trim() || DEFAULT_NEXUS_MENTORIA_TAB_NAME,
       });
 
       toast.success('Visibilidade de abas e vínculo presencial salvos com sucesso!');
@@ -437,7 +461,7 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
                 <div
                   key={item.key}
                   className={`px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest whitespace-nowrap border flex items-center gap-2 shrink-0 ${
-                    item.source === 'presential'
+                    item.source === 'presential' || item.source === 'nexus'
                       ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
                       : item.source === 'course'
                         ? 'bg-sky-500/10 border-sky-500/35 text-sky-300'
@@ -447,6 +471,11 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
                   }`}
                 >
                   <span>{item.label}</span>
+                  {item.source === 'nexus' && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[8px] font-black">
+                      NEXUS
+                    </span>
+                  )}
                   {isLanding && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[8px] font-black">
                       INICIAL
@@ -546,6 +575,22 @@ export const PlanNavigationTab: React.FC<PlanNavigationTabProps> = ({ plan, onUp
               </div>
             );
           })}
+        </div>
+
+        <div className="pt-2">
+          <MentoriaTabConfigCard
+            acessoNexus={Boolean(plan.acesso_nexus)}
+            enabled={mentoriaTabEnabled}
+            tabName={mentoriaTabName}
+            onChange={(updates) => {
+              if (updates.mentoriaTabEnabled !== undefined) {
+                setMentoriaTabEnabled(updates.mentoriaTabEnabled);
+              }
+              if (updates.mentoriaTabName !== undefined) {
+                setMentoriaTabName(updates.mentoriaTabName);
+              }
+            }}
+          />
         </div>
       </div>
 

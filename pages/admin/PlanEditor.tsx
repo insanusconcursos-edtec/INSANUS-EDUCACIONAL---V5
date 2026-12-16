@@ -34,12 +34,14 @@ import ConfirmationModal from '../../components/ui/ConfirmationModal';
 import Loading from '../../components/ui/Loading';
 import SyncControlPanel from '../../components/admin/sync/SyncControlPanel';
 import { usePlanSync } from '../../hooks/usePlanSync';
-import { Video, BarChart3, Megaphone, SlidersHorizontal } from 'lucide-react';
+import { Video, BarChart3, Megaphone, SlidersHorizontal, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { PlanAnalyticsTab } from '../../components/admin/plan/analytics/PlanAnalyticsTab';
 import { PlanNavigationTab } from '../../components/admin/plan/navigation/PlanNavigationTab';
+import { AdminMentoriaContentManager } from '../../components/admin/nexus/AdminMentoriaContentManager';
+import { getNexusMentoriaTabLabel, isNexusMentoriaTabVisible } from '../../services/nexusService';
 
-type TabView = 'STRUCTURE' | 'CYCLES' | 'EDICT' | 'MENTORSHIP' | 'VISUAL' | 'NAVIGATION' | 'CHAT' | 'CALL' | 'ANALYTICS' | 'ANNOUNCEMENTS';
+type TabView = 'STRUCTURE' | 'CYCLES' | 'EDICT' | 'MENTORSHIP' | 'NEXUS_MENTORIA' | 'VISUAL' | 'NAVIGATION' | 'CHAT' | 'CALL' | 'ANALYTICS' | 'ANNOUNCEMENTS';
 
 const PlanEditor: React.FC = () => {
   const { planId } = useParams<{ planId: string }>();
@@ -392,6 +394,14 @@ const PlanEditor: React.FC = () => {
             >
                 <GraduationCap size={14} /> Mentoria
             </button>
+            {isNexusMentoriaTabVisible(plan) && (
+              <button
+                  onClick={() => setActiveTab('NEXUS_MENTORIA')}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-widest whitespace-nowrap transition-all ${activeTab === 'NEXUS_MENTORIA' ? 'bg-emerald-600 text-white shadow-lg border border-emerald-400/40' : 'text-emerald-400/80 hover:text-emerald-300'}`}
+              >
+                  <Sparkles size={14} /> {getNexusMentoriaTabLabel(plan)} (Nexus)
+              </button>
+            )}
             <button 
                 onClick={() => setActiveTab('VISUAL')}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-widest whitespace-nowrap transition-all ${activeTab === 'VISUAL' ? 'bg-zinc-800 text-white shadow-lg' : 'text-zinc-500 hover:text-zinc-300'}`}
@@ -524,6 +534,17 @@ const PlanEditor: React.FC = () => {
       {activeTab === 'MENTORSHIP' && plan && (
           <div className="flex-1 overflow-hidden">
              <PlanMentorshipTab planId={plan.id!} />
+          </div>
+      )}
+
+      {activeTab === 'NEXUS_MENTORIA' && plan && isNexusMentoriaTabVisible(plan) && (
+          <div className="flex-1 overflow-y-auto custom-scrollbar pr-1 pb-10">
+             <AdminMentoriaContentManager
+               resourceType="plan"
+               resourceId={plan.id!}
+               resourceTitle={plan.title}
+               tabName={plan.mentoriaTabName}
+             />
           </div>
       )}
 

@@ -4,10 +4,15 @@ import { Class } from '../../../types/class';
 
 interface StudentPresentialCardProps {
   classData: Class;
+  isNexusOnlyAccess?: boolean;
   onClick?: (classData: Class) => void;
 }
 
-export const StudentPresentialCard: React.FC<StudentPresentialCardProps> = ({ classData, onClick }) => {
+export const StudentPresentialCard: React.FC<StudentPresentialCardProps> = ({
+  classData,
+  isNexusOnlyAccess = false,
+  onClick
+}) => {
   const navigate = useNavigate();
 
   const handleClick = () => {
@@ -23,6 +28,16 @@ export const StudentPresentialCard: React.FC<StudentPresentialCardProps> = ({ cl
       onClick={handleClick}
       className="group relative aspect-[474/1000] rounded-xl overflow-hidden cursor-pointer border border-gray-800 shadow-lg transition-all duration-300 hover:shadow-2xl hover:shadow-emerald-900/20 hover:border-emerald-600/30"
     >
+      {/* Badge discreto em vidro fosco quando a turma expirou mas o Assistente Nexus segue ativo */}
+      {isNexusOnlyAccess && (
+        <div className="absolute top-3 right-3 z-20 pointer-events-none">
+          <span className="inline-flex items-center gap-1.5 bg-black/65 backdrop-blur-md border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold uppercase tracking-[0.1em] px-2.5 py-1 rounded-md shadow-lg">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            NEXUS ATIVO
+          </span>
+        </div>
+      )}
+
       {/* --- IMAGEM DA CAPA (Fundo Total) --- */}
       <img 
         src={classData.coverImage} 

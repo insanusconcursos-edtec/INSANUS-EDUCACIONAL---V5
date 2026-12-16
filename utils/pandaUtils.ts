@@ -108,3 +108,77 @@ export const getPandaEmbedUrl = (video: PandaVideo, playbackId: string): string 
 export const buildPandaEmbedUrl = (videoId: string): string => {
   return `https://player-vz-226f9de3-772.tv.pandavideo.com.br/embed/?v=${videoId}`;
 };
+
+export interface ResolvedPandaVideo {
+  isValid: boolean;
+  embedUrl: string | null;
+  videoId: string | null;
+}
+
+const PANDA_VIDEO_ID_REGEX = /^[a-zA-Z0-9-]{8,64}$/;
+
+const isAllowedPandaHostname = (hostname: string): boolean => {
+  const host = hostname.toLowerCase();
+  return (
+    host === 'pandavideo.com' ||
+    host === 'pandavideo.com.br' ||
+    host.endsWith('.pandavideo.com') ||
+    host.endsWith('.pandavideo.com.br')
+  );
+};
+
+/**
+ * Valida e resolve uma entrada do Panda Video (URL completa de embed/player OU ID direto do vídeo)
+ * garantindo estritamente protocolo HTTPS e domínio oficial Panda Video.
+ */
+export const resolvePandaEmbedUrl = (rawInput?: string | null): ResolvedPandaVideo => {
+  if (!rawInput || typeof rawInput !== 'string') {
+    return { isValid: false, embedUrl: null, videoId: null };
+  }
+
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { isValid: false, embedUrl: null, videoId: null };
+  }
+
+  // Caso 1: ID direto do Panda Video (ex: UUID ou playback ID alfanumérico com hífens)
+  if (PANDA_VIDEO_ID_REGEX.test(trimmed)) {
+    return {
+      isValid: true,
+      embedUrl: buildPandaEmbedUrl(trimmed),
+      videoId: trimmed,
+    };
+  }
+
+  // Caso 2: URL HTTPS oficial do Panda Video
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !isAllowedPandaHostname(parsed.hostname)) {
+      return { isValid: false, embedUrl: null, videoId: null };
+    }
+
+    const queryVideoId = parsed.searchParams.get('v')?.trim() || null;
+    if (queryVideoId && PANDA_VIDEO_ID_REGEX.test(queryVideoId)) {
+      return {
+        isValid: true,
+        embedUrl: parsed.toString(),
+        videoId: queryVideoId,
+      };
+    }
+
+    // Suporte a links de dashboard/player cujo último segmento do path é o ID do vídeo
+    const pathSegments = parsed.pathname.split('/').filter(Boolean);
+    const lastSegment = pathSegments[pathSegments.length - 1] || '';
+    if (PANDA_VIDEO_ID_REGEX.test(lastSegment)) {
+      return {
+        isValid: true,
+        embedUrl: buildPandaEmbedUrl(lastSegment),
+        videoId: lastSegment,
+      };
+    }
+
+    return { isValid: false, embedUrl: null, videoId: null };
+  } catch {
+    return { isValid: false, embedUrl: null, videoId: null };
+  }
+};

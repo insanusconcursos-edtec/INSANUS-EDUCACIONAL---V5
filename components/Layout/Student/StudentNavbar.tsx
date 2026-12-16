@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Clock, Timer, Target, CalendarDays, FileText, GraduationCap, Video, Settings, ChevronDown, Radio, BookOpen } from 'lucide-react';
+import { Clock, Timer, Target, CalendarDays, FileText, GraduationCap, Video, Settings, ChevronDown, Radio, BookOpen, Sparkles, Lock } from 'lucide-react';
 import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { db } from '../../../services/firebase';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -18,11 +18,22 @@ import { guidedStudyService } from '../../../services/guidedStudyService';
 import { liveEventService } from '../../../services/liveEventService';
 import { GuidedStudyProgress } from '../../../types/guidedStudy';
 import { toLocalISODate } from '../../../utils/dateUtils';
-import { hasNexusIntegration, normalizeNexusProjectIds } from '../../../services/nexusService';
+import {
+  hasNexusIntegration,
+  extractResourceNexusProjectIds,
+  isNexusMentoriaTabVisible,
+  getNexusMentoriaTabLabel
+} from '../../../services/nexusService';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from '../../../services/nexusAccessService';
+import { checkUserHasFreePass } from '@/utils/freePassUtils';
 import {
   NexusTriggerButton,
   NexusFullscreenOverlay
 } from '../../student/nexus/NexusFullscreenOverlay';
+import { NexusUpsellVslModal } from '../../student/nexus/NexusUpsellVslModal';
 
 interface StudentNavItem {
   key: string;
@@ -31,6 +42,7 @@ interface StudentNavItem {
   icon: React.ReactNode;
   isSpecial?: boolean;
   badge?: number;
+  locked?: boolean;
 }
 
 const StudentNavbar: React.FC = () => {
@@ -46,8 +58,12 @@ const StudentNavbar: React.FC = () => {
   const [hasPresentialLiveNow, setHasPresentialLiveNow] = useState(false);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [activePlanData, setActivePlanData] = useState<Plan | null>(null);
+  const [studentDoc, setStudentDoc] = useState<Student | null>(null);
+  const [hasFreePass, setHasFreePass] = useState(false);
+  const [activeCrossProjectIds, setActiveCrossProjectIds] = useState<number[]>([]);
   const [presentialDailyBadge, setPresentialDailyBadge] = useState<number>(0);
   const [isNexusOverlayOpen, setIsNexusOverlayOpen] = useState(false);
+  const [isNexusUpsellModalOpen, setIsNexusUpsellModalOpen] = useState(false);
 
   const linkedPresentialClassId = activePlanData?.linkedPresentialConfig?.enabled
     ? activePlanData?.linkedPresentialConfig?.classId || null
@@ -107,7 +123,8 @@ const StudentNavbar: React.FC = () => {
     // Listen to User Stats changes
     const unsub = onSnapshot(doc(db, 'users', currentUser.uid), (docSnap) => {
         if (docSnap.exists()) {
-            const data = docSnap.data() as Student;
+            const data = { uid: currentUser.uid, ...(docSnap.data() as Student) };
+            setStudentDoc(data);
             
             setLifetimeMinutes(data.lifetimeMinutes || 0);
 
@@ -124,6 +141,70 @@ const StudentNavbar: React.FC = () => {
 
     return () => unsub();
   }, [currentUser]);
+
+  useEffect(() => {
+    let active = true;
+    const resolveAccessContext = async () => {
+      if (!studentDoc) {
+        if (active) {
+          setHasFreePass(false);
+          setActiveCrossProjectIds([]);
+        }
+        return;
+      }
+      const [fp, crossIds] = await Promise.all([
+        checkUserHasFreePass(
+          { uid: studentDoc.uid, role: studentDoc.role, email: studentDoc.email, access: studentDoc.access },
+          studentDoc
+        ).catch(() => false),
+        getUserActiveCrossNexusProjectIds(studentDoc).catch(() => [] as number[])
+      ]);
+      if (active) {
+        setHasFreePass(fp);
+        setActiveCrossProjectIds(crossIds);
+      }
+    };
+    resolveAccessContext();
+    return () => {
+      active = false;
+    };
+  }, [studentDoc]);
+
+  const planNexusAccess = React.useMemo(
+    () =>
+      checkResourceAndNexusAccess(studentDoc, activePlanData, {
+        resourceType: 'plan',
+        hasFreePass,
+        activeCrossProjectIds
+      }),
+    [studentDoc, activePlanData, hasFreePass, activeCrossProjectIds]
+  );
+
+  const showPlanNexusTrigger =
+    Boolean(activePlanData) &&
+    hasNexusIntegration(activePlanData) &&
+    (planNexusAccess.acessoNexusAtivo || planNexusAccess.isNexusUpsellLocked);
+
+  useEffect(() => {
+    const handleOpenPlanNexus = () => {
+      if (planNexusAccess.acessoNexusAtivo) {
+        setIsNexusOverlayOpen(true);
+      } else if (planNexusAccess.isNexusUpsellLocked) {
+        setIsNexusUpsellModalOpen(true);
+      }
+    };
+    const handleOpenPlanNexusUpsell = () => {
+      if (planNexusAccess.isNexusUpsellLocked) {
+        setIsNexusUpsellModalOpen(true);
+      }
+    };
+    window.addEventListener('insanus:open-plan-nexus', handleOpenPlanNexus);
+    window.addEventListener('insanus:open-plan-nexus-upsell', handleOpenPlanNexusUpsell);
+    return () => {
+      window.removeEventListener('insanus:open-plan-nexus', handleOpenPlanNexus);
+      window.removeEventListener('insanus:open-plan-nexus-upsell', handleOpenPlanNexusUpsell);
+    };
+  }, [planNexusAccess.acessoNexusAtivo, planNexusAccess.isNexusUpsellLocked]);
 
   // Real-time listener on active Plan document so admin tab changes reflect immediately
   useEffect(() => {
@@ -305,6 +386,17 @@ const StudentNavbar: React.FC = () => {
       });
     }
 
+    if (isNexusMentoriaTabVisible(activePlanData)) {
+      items.push({
+        key: 'nexus_mentoria',
+        label: getNexusMentoriaTabLabel(activePlanData),
+        path: '/app/dashboard?tab=nexus_mentoria',
+        icon: <Sparkles className="w-5 h-5" />,
+        isSpecial: true,
+        locked: !planNexusAccess.acessoNexusAtivo
+      });
+    }
+
     if (!isNativePlanTabHidden(activePlanData, 'CALL')) {
       items.push({
         key: 'native_call',
@@ -399,8 +491,16 @@ const StudentNavbar: React.FC = () => {
       });
     }
 
+    if (planNexusAccess.isNexusOnlyAccess) {
+      return items.map((item) =>
+        item.key === 'planos' || item.key === 'nexus_mentoria'
+          ? item
+          : { ...item, path: '/app/dashboard' }
+      );
+    }
+
     return items;
-  }, [activePlanId, activePlanData, hasLiveEvent, hasPresentialLiveNow, presentialDailyBadge]);
+  }, [activePlanId, activePlanData, hasLiveEvent, hasPresentialLiveNow, presentialDailyBadge, planNexusAccess.isNexusOnlyAccess, planNexusAccess.acessoNexusAtivo]);
 
   const currentItem = planNavItems.find(item => {
     if (item.path.includes('?tab=')) {
@@ -441,6 +541,9 @@ const StudentNavbar: React.FC = () => {
                     {currentItem?.icon}
                   </div>
                   <span className="text-[11px] font-bold tracking-widest uppercase truncate">{currentItem?.label}</span>
+                  {currentItem?.locked && (
+                    <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  )}
                   {typeof currentItem?.badge === 'number' && currentItem.badge > 0 && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-black tabular-nums leading-none shrink-0">
                       {currentItem.badge}
@@ -472,6 +575,9 @@ const StudentNavbar: React.FC = () => {
                             {item.icon}
                           </div>
                           <span className="text-[11px] font-bold tracking-widest uppercase truncate">{item.label}</span>
+                          {item.locked && (
+                            <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          )}
                         </div>
                         {typeof item.badge === 'number' && item.badge > 0 && (
                           <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-black tabular-nums leading-none shrink-0">
@@ -484,12 +590,17 @@ const StudentNavbar: React.FC = () => {
                 </div>
               )}
 
-              {activePlanData && hasNexusIntegration(activePlanData) && (
+              {showPlanNexusTrigger && (
                 <NexusTriggerButton
                   size="sm"
+                  locked={!planNexusAccess.acessoNexusAtivo}
                   onClick={() => {
                     setIsDropdownOpen(false);
-                    setIsNexusOverlayOpen(true);
+                    if (planNexusAccess.acessoNexusAtivo) {
+                      setIsNexusOverlayOpen(true);
+                    } else {
+                      setIsNexusUpsellModalOpen(true);
+                    }
                   }}
                 />
               )}
@@ -515,6 +626,9 @@ const StudentNavbar: React.FC = () => {
                   >
                     {item.icon}
                     <span>{item.label}</span>
+                    {item.locked && (
+                      <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                    )}
                     {typeof item.badge === 'number' && item.badge > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded text-[9px] font-black tabular-nums leading-none border ${
@@ -551,11 +665,18 @@ const StudentNavbar: React.FC = () => {
       </div>
 
         {/* BOTÃO DE DESTAQUE ASSISTENTE NEXUS (DESKTOP) */}
-        {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && (
+        {!isSimulatedContext && !isCoursesContext && showPlanNexusTrigger && (
           <div className="hidden md:flex items-center shrink-0">
             <NexusTriggerButton
               size="sm"
-              onClick={() => setIsNexusOverlayOpen(true)}
+              locked={!planNexusAccess.acessoNexusAtivo}
+              onClick={() => {
+                if (planNexusAccess.acessoNexusAtivo) {
+                  setIsNexusOverlayOpen(true);
+                } else {
+                  setIsNexusUpsellModalOpen(true);
+                }
+              }}
             />
           </div>
         )}
@@ -588,13 +709,28 @@ const StudentNavbar: React.FC = () => {
       </div>
 
       {/* OVERLAY MAXIMIZADO DO ASSISTENTE NEXUS PARA O PLANO ATIVO */}
-      {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && (
+      {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && planNexusAccess.acessoNexusAtivo && (
         <NexusFullscreenOverlay
           isOpen={isNexusOverlayOpen}
           onClose={() => setIsNexusOverlayOpen(false)}
           resourceTitle={activePlanData.title}
-          projectIds={normalizeNexusProjectIds(activePlanData.nexus_projetos_ids)}
-          minimizeLabel="Minimizar / Voltar ao Curso"
+          projectIds={extractResourceNexusProjectIds(activePlanData)}
+          minimizeLabel="Minimizar / Voltar ao Plano"
+        />
+      )}
+
+      {/* MODAL CINEMATOGRÁFICO DE VSL (PANDA VIDEO) + UPSELL PAGAR.ME */}
+      {!isSimulatedContext && !isCoursesContext && activePlanData && hasNexusIntegration(activePlanData) && planNexusAccess.isNexusUpsellLocked && (
+        <NexusUpsellVslModal
+          isOpen={isNexusUpsellModalOpen}
+          onClose={() => setIsNexusUpsellModalOpen(false)}
+          resourceTitle={activePlanData.title}
+          vslPandaUrl={activePlanData.nexusVslPandaUrl}
+          upsellProductId={activePlanData.nexusUpsellProductId}
+          onUnlocked={() => {
+            setIsNexusUpsellModalOpen(false);
+            setIsNexusOverlayOpen(true);
+          }}
         />
       )}
     </div>

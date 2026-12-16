@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { formatInTimeZone } from 'date-fns-tz';
-import { X, Save, AlertCircle, Upload, ChevronDown, ChevronUp, Search, Plus, Trash2, Copy, Check, Globe, ArrowLeft, QrCode, MapPin, CreditCard, Receipt, Timer, Users2 } from 'lucide-react';
+import { X, Save, AlertCircle, Upload, ChevronDown, ChevronUp, Search, Plus, Trash2, Copy, Check, Globe, ArrowLeft, QrCode, MapPin, CreditCard, Receipt, Timer, Users2, Sparkles } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Product, ProductType, ProductOffer, ProductSplit } from '../../../types/product';
+import { Product, ProductType, ProductOffer, ProductSplit, PRODUCT_TYPE_LABELS } from '../../../types/product';
 import { createProduct, updateProduct, uploadProductCover, getProducts } from '../../../services/productService';
 import { syncProductResourcesForStudents } from '../../../services/userService';
 import { getPlans } from '../../../services/planService';
@@ -21,6 +21,7 @@ import { coproducerService } from '../../../services/coproducerService';
 import { Coproducer } from '../../../types/coproducer';
 import { useAuth } from '../../../contexts/AuthContext';
 import { Users, DollarSign } from 'lucide-react';
+import { NEXUS_PRESET_PROJECTS, getNexusProjectLabel, normalizeNexusProjectIds } from '../../../services/nexusService';
 
 interface ProductFormModalProps {
   product: Product | null;
@@ -75,6 +76,21 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
   const [linkedSimulated, setLinkedSimulated] = useState<string[]>(product?.linkedResources?.simulated || []);
   const [linkedLiveEvents, setLinkedLiveEvents] = useState<string[]>(product?.linkedResources?.liveEvents || product?.liveEventIds || []);
   const [linkedPresentialEvents, setLinkedPresentialEvents] = useState<string[]>(product?.linkedResources?.presentialEvents || []);
+
+  // ADDON_NEXUS State (mantido separado de linkedResources para não liberar matrícula cheia)
+  const [nexusProjectIds, setNexusProjectIds] = useState<number[]>(
+    normalizeNexusProjectIds(product?.nexus_projetos_ids)
+  );
+  const [customNexusProjectId, setCustomNexusProjectId] = useState('');
+  const [nexusTargetPlans, setNexusTargetPlans] = useState<string[]>(
+    product?.nexusTargetResources?.plans || []
+  );
+  const [nexusTargetCourses, setNexusTargetCourses] = useState<string[]>(
+    product?.nexusTargetResources?.onlineCourses || []
+  );
+  const [nexusTargetClasses, setNexusTargetClasses] = useState<string[]>(
+    product?.nexusTargetResources?.presentialClasses || []
+  );
 
   // Available Resources State
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
@@ -156,33 +172,59 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
     }
 
     const defaultOffer = offers.find(o => o.isDefault) || offers[0];
+    const isNexusAddon = type === 'ADDON_NEXUS';
+    const normalizedLinkedResources = isNexusAddon
+      ? {
+          plans: [],
+          onlineCourses: [],
+          presentialClasses: [],
+          simulated: [],
+          liveEvents: [],
+          presentialEvents: []
+        }
+      : {
+          plans: linkedPlans,
+          onlineCourses: linkedCourses,
+          presentialClasses: linkedClasses,
+          simulated: linkedSimulated,
+          liveEvents: linkedLiveEvents,
+          presentialEvents: linkedPresentialEvents
+        };
+
     const productData = {
       name,
       offers,
       coproduction,
       gatewayId,
       type,
-      accessDays: defaultOffer?.accessDays || 365,
+      accessDays:
+        defaultOffer?.accessType === 'indeterminate'
+          ? null
+          : defaultOffer?.accessDays || 365,
       coverUrl,
       checkoutCoverUrl,
       active,
-      isFreePass,
-      linkedResources: {
-        plans: linkedPlans,
-        onlineCourses: linkedCourses,
-        presentialClasses: linkedClasses,
-        simulated: linkedSimulated,
-        liveEvents: linkedLiveEvents,
-        presentialEvents: linkedPresentialEvents
-      },
-      liveEventIds: linkedLiveEvents
+      isFreePass: isNexusAddon ? false : isFreePass,
+      linkedResources: normalizedLinkedResources,
+      liveEventIds: isNexusAddon ? [] : linkedLiveEvents,
+      nexus_projetos_ids: isNexusAddon ? normalizeNexusProjectIds(nexusProjectIds) : [],
+      nexusProjectIds: isNexusAddon ? normalizeNexusProjectIds(nexusProjectIds) : [],
+      nexusTargetResources: isNexusAddon
+        ? {
+            plans: nexusTargetPlans,
+            onlineCourses: nexusTargetCourses,
+            presentialClasses: nexusTargetClasses,
+          }
+        : undefined
     };
 
     try {
       if (product?.id) {
         await updateProduct(product.id, productData);
-        // Sincroniza os acessos dos alunos se o produto já existir e for editado
-        await syncProductResourcesForStudents(product.id, productData.linkedResources);
+        // Sincroniza os acessos dos alunos se o produto já existir e não for add-on exclusivo do Nexus
+        if (!isNexusAddon) {
+          await syncProductResourcesForStudents(product.id, productData.linkedResources);
+        }
       } else {
         await createProduct(productData);
       }
@@ -264,7 +306,36 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
     setCoproduction(coproduction.map(c => c.id === id ? { ...c, ...updates } : c));
   };
 
-  const productTypes: ProductType[] = ['COMBO', 'PLANO', 'TURMA_ONLINE', 'CURSO_ISOLADO', 'SIMULADO', 'EVENTO', 'EVENTO_PRESENCIAL'];
+  const toggleNexusProjectId = (projectId: number) => {
+    setNexusProjectIds((prev) =>
+      prev.includes(projectId)
+        ? prev.filter((id) => id !== projectId)
+        : [...prev, projectId].sort((a, b) => a - b)
+    );
+  };
+
+  const handleAddCustomNexusProjectId = () => {
+    const parsed = Number(customNexusProjectId.trim());
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      toast.error('Informe um ID numérico inteiro positivo válido para o projeto NEXUS.');
+      return;
+    }
+    if (!nexusProjectIds.includes(parsed)) {
+      setNexusProjectIds((prev) => [...prev, parsed].sort((a, b) => a - b));
+    }
+    setCustomNexusProjectId('');
+  };
+
+  const productTypes: ProductType[] = [
+    'COMBO',
+    'PLANO',
+    'TURMA_ONLINE',
+    'CURSO_ISOLADO',
+    'SIMULADO',
+    'EVENTO',
+    'EVENTO_PRESENCIAL',
+    'ADDON_NEXUS',
+  ];
 
   return (
     <div className="min-h-screen bg-zinc-950 flex flex-col">
@@ -354,7 +425,7 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
                     required
                   >
                     {productTypes.map(t => (
-                      <option key={t} value={t}>{t.replace('_', ' ')}</option>
+                      <option key={t} value={t}>{PRODUCT_TYPE_LABELS[t]}</option>
                     ))}
                   </select>
                 </div>
@@ -1210,6 +1281,274 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
                   </div>
 
                   <div className="lg:col-span-4 grid grid-cols-1 md:grid-cols-2 gap-6 content-start">
+                    {type === 'ADDON_NEXUS' ? (
+                      <div className="md:col-span-2 z-surface border border-white/[0.08] rounded-2xl p-6 space-y-6">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-white/[0.08]">
+                          <div className="flex items-start gap-3">
+                            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 shrink-0">
+                              <Sparkles size={18} />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-emerald-400 block">
+                                01 // ADICIONAL ASSISTENTE NEXUS
+                              </span>
+                              <h4 className="text-base font-bold text-[#F4F4F5] tracking-tight mt-0.5">
+                                Projetos e Recursos Desbloqueados
+                              </h4>
+                              <p className="text-xs text-[#A1A1AA] mt-1 leading-relaxed max-w-2xl">
+                                Este produto usa a estrutura comercial completa (ofertas, prazo em dias, checkout Pagar.me e split de coprodução) para liberar exclusivamente o acesso ao Assistente Nexus. Você pode indicar os projetos/recursos abaixo e também vincular este produto diretamente na aba do Curso, Plano ou Turma Presencial.
+                              </p>
+                            </div>
+                          </div>
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-wider shrink-0 tabular-nums">
+                            {nexusProjectIds.length} {nexusProjectIds.length === 1 ? 'projeto' : 'projetos'}
+                          </span>
+                        </div>
+
+                        {/* Projetos NEXUS */}
+                        <div className="space-y-3">
+                          <label className="block text-[10px] font-mono font-bold text-[#A1A1AA] uppercase tracking-[0.14em]">
+                            Projetos do Nexus Desbloqueados (Opcional — IDs)
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            {NEXUS_PRESET_PROJECTS.map((proj) => {
+                              const isSelected = nexusProjectIds.includes(proj.id);
+                              return (
+                                <button
+                                  key={proj.id}
+                                  type="button"
+                                  onClick={() => toggleNexusProjectId(proj.id)}
+                                  className={`flex items-center justify-between gap-2.5 p-3 rounded-xl border text-left transition-all ${
+                                    isSelected
+                                      ? 'bg-emerald-500/10 border-emerald-500/40 text-[#F4F4F5]'
+                                      : 'bg-[#0C0D10] border-white/[0.08] text-[#A1A1AA] hover:border-white/[0.16] hover:text-[#F4F4F5]'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <span className="text-[10px] font-mono font-bold text-emerald-400 block tabular-nums">
+                                      ID {proj.id}
+                                    </span>
+                                    <span className="text-xs font-semibold block truncate">{proj.label}</span>
+                                  </div>
+                                  <div
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      isSelected
+                                        ? 'bg-emerald-500 border-emerald-400 text-[#050507]'
+                                        : 'bg-[#12141A] border-white/[0.14] text-transparent'
+                                    }`}
+                                  >
+                                    <Check size={11} />
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={customNexusProjectId}
+                              onChange={(e) => setCustomNexusProjectId(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddCustomNexusProjectId();
+                                }
+                              }}
+                              placeholder="Outro ID numérico de projeto Nexus (ex: 7)"
+                              className="flex-1 bg-[#0C0D10] border border-white/[0.08] rounded-xl px-4 py-2.5 text-xs font-mono text-[#F4F4F5] placeholder-[#71717A] focus:outline-none focus:border-emerald-500/60 transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddCustomNexusProjectId}
+                              className="z-btn-secondary !min-h-[38px] text-[11px] uppercase tracking-wider shrink-0"
+                            >
+                              <Plus size={14} />
+                              Adicionar ID
+                            </button>
+                          </div>
+
+                          {nexusProjectIds.length > 0 && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              {nexusProjectIds.map((projId) => (
+                                <div
+                                  key={projId}
+                                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0C0D10] border border-white/[0.1] text-xs text-[#F4F4F5] font-medium tabular-nums"
+                                >
+                                  <span>{getNexusProjectLabel(projId)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleNexusProjectId(projId)}
+                                    className="text-[#71717A] hover:text-red-400 transition-colors"
+                                    title="Remover projeto"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Recursos do Portal onde este Add-on desbloqueia o Nexus */}
+                        <div className="pt-5 border-t border-white/[0.08] space-y-3">
+                          <div>
+                            <label className="block text-[10px] font-mono font-bold text-[#A1A1AA] uppercase tracking-[0.14em]">
+                              Recursos Vinculados ao Add-on (Opcional)
+                            </label>
+                            <p className="text-[11px] text-[#71717A] mt-0.5">
+                              Opcional: indique os Cursos, Planos ou Turmas em que este add-on libera o Assistente Nexus (não libera matrícula no curso/turma, apenas o Assistente).
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            {/* Cursos Online Alvo */}
+                            <div className="bg-[#0C0D10] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+                              <span className="text-[10px] font-mono font-bold text-[#A1A1AA] uppercase tracking-wider block tabular-nums">
+                                Cursos Online ({nexusTargetCourses.length})
+                              </span>
+                              <select
+                                className="w-full bg-[#12141A] border border-white/[0.1] rounded-lg px-3 py-2 text-xs text-[#F4F4F5] focus:border-emerald-500/60 outline-none"
+                                value=""
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  if (id && !nexusTargetCourses.includes(id)) {
+                                    setNexusTargetCourses([...nexusTargetCourses, id]);
+                                  }
+                                }}
+                              >
+                                <option value="">Vincular curso...</option>
+                                {availableCourses
+                                  .filter((c) => !nexusTargetCourses.includes(c.id))
+                                  .map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.title}
+                                    </option>
+                                  ))}
+                              </select>
+                              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                                {nexusTargetCourses.map((id) => (
+                                  <div
+                                    key={id}
+                                    className="flex items-center justify-between gap-2 bg-[#12141A] px-2.5 py-1.5 rounded-lg border border-white/[0.06]"
+                                  >
+                                    <span className="text-[11px] text-[#E4E4E7] truncate">
+                                      {availableCourses.find((c) => c.id === id)?.title || 'Curso'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setNexusTargetCourses(nexusTargetCourses.filter((x) => x !== id))
+                                      }
+                                      className="text-[#71717A] hover:text-red-400 shrink-0"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Planos Alvo */}
+                            <div className="bg-[#0C0D10] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+                              <span className="text-[10px] font-mono font-bold text-[#A1A1AA] uppercase tracking-wider block tabular-nums">
+                                Planos ({nexusTargetPlans.length})
+                              </span>
+                              <select
+                                className="w-full bg-[#12141A] border border-white/[0.1] rounded-lg px-3 py-2 text-xs text-[#F4F4F5] focus:border-emerald-500/60 outline-none"
+                                value=""
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  if (id && !nexusTargetPlans.includes(id)) {
+                                    setNexusTargetPlans([...nexusTargetPlans, id]);
+                                  }
+                                }}
+                              >
+                                <option value="">Vincular plano...</option>
+                                {availablePlans
+                                  .filter((p) => p.id && !nexusTargetPlans.includes(p.id))
+                                  .map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.title}
+                                    </option>
+                                  ))}
+                              </select>
+                              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                                {nexusTargetPlans.map((id) => (
+                                  <div
+                                    key={id}
+                                    className="flex items-center justify-between gap-2 bg-[#12141A] px-2.5 py-1.5 rounded-lg border border-white/[0.06]"
+                                  >
+                                    <span className="text-[11px] text-[#E4E4E7] truncate">
+                                      {availablePlans.find((p) => p.id === id)?.title || 'Plano'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setNexusTargetPlans(nexusTargetPlans.filter((x) => x !== id))
+                                      }
+                                      className="text-[#71717A] hover:text-red-400 shrink-0"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Turmas Presenciais Alvo */}
+                            <div className="bg-[#0C0D10] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+                              <span className="text-[10px] font-mono font-bold text-[#A1A1AA] uppercase tracking-wider block tabular-nums">
+                                Turmas Presenciais ({nexusTargetClasses.length})
+                              </span>
+                              <select
+                                className="w-full bg-[#12141A] border border-white/[0.1] rounded-lg px-3 py-2 text-xs text-[#F4F4F5] focus:border-emerald-500/60 outline-none"
+                                value=""
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  if (id && !nexusTargetClasses.includes(id)) {
+                                    setNexusTargetClasses([...nexusTargetClasses, id]);
+                                  }
+                                }}
+                              >
+                                <option value="">Vincular turma...</option>
+                                {availableClasses
+                                  .filter((c) => !nexusTargetClasses.includes(c.id))
+                                  .map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.name}
+                                    </option>
+                                  ))}
+                              </select>
+                              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                                {nexusTargetClasses.map((id) => (
+                                  <div
+                                    key={id}
+                                    className="flex items-center justify-between gap-2 bg-[#12141A] px-2.5 py-1.5 rounded-lg border border-white/[0.06]"
+                                  >
+                                    <span className="text-[11px] text-[#E4E4E7] truncate">
+                                      {availableClasses.find((c) => c.id === id)?.name || 'Turma'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setNexusTargetClasses(nexusTargetClasses.filter((x) => x !== id))
+                                      }
+                                      className="text-[#71717A] hover:text-red-400 shrink-0"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
                     {/* Plans */}
                     <div className="border border-zinc-800 rounded-2xl bg-zinc-950/50 overflow-hidden h-fit">
                       <button type="button" onClick={() => setExpanded(prev => ({ ...prev, plans: !prev.plans }))} className="w-full flex items-center justify-between px-5 py-4 bg-zinc-900/50 hover:bg-zinc-800 transition text-[11px] font-black text-zinc-400 uppercase tracking-widest">
@@ -1425,6 +1764,8 @@ export default function ProductFormModal({ product, onClose, onSave }: ProductFo
                         </div>
                       )}
                     </div>
+                      </>
+                    )}
                   </div>
                 </div>
               ) : (

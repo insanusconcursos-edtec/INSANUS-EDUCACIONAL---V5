@@ -6,7 +6,12 @@ import { ClassIdentityForm } from './forms/ClassIdentityForm';
 import { ClassStructureForm } from './forms/ClassStructureForm';
 import { ClassScheduleForm } from './forms/ClassScheduleForm';
 import { ClassroomSelectionForm } from './forms/ClassroomSelectionForm';
-import { normalizeNexusProjectIds } from '../../../../services/nexusService';
+import {
+  extractResourceNexusProjectIds,
+  getNexusAccessMode,
+  normalizeNexusResourceFields,
+} from '../../../../services/nexusService';
+import { resolvePandaEmbedUrl } from '../../../../utils/pandaUtils';
 import { toast } from 'react-hot-toast';
 
 interface ClassFormModalProps {
@@ -50,6 +55,12 @@ const INITIAL_DATA: Partial<Class> = {
   acesso_nexus: false,
   nexus_projetos_ids: [],
   turma_simulados_nexus_id: null,
+  nexusAccessMode: 'included',
+  nexusUpsellProductId: null,
+  nexusExcludeFromFreePass: false,
+  nexusVslPandaUrl: '',
+  mentoriaTabEnabled: false,
+  mentoriaTabName: 'MENTORIA',
 };
 
 const STEPS = [
@@ -81,8 +92,14 @@ export const ClassFormModal: React.FC<ClassFormModalProps> = ({ isOpen, onClose,
               ? Number(classToEdit.autentiqueAccessDays)
               : 60,
           acesso_nexus: Boolean(classToEdit.acesso_nexus),
-          nexus_projetos_ids: normalizeNexusProjectIds(classToEdit.nexus_projetos_ids),
+          nexus_projetos_ids: extractResourceNexusProjectIds(classToEdit),
           turma_simulados_nexus_id: classToEdit.turma_simulados_nexus_id || null,
+          nexusAccessMode: getNexusAccessMode(classToEdit),
+          nexusUpsellProductId: classToEdit.nexusUpsellProductId || null,
+          nexusExcludeFromFreePass: Boolean(classToEdit.nexusExcludeFromFreePass),
+          nexusVslPandaUrl: classToEdit.nexusVslPandaUrl || '',
+          mentoriaTabEnabled: Boolean(classToEdit.acesso_nexus && classToEdit.mentoriaTabEnabled),
+          mentoriaTabName: classToEdit.mentoriaTabName || 'MENTORIA',
         });
         // Calculate break count if needed, though it's not stored directly in Class interface as a count, 
         // but derived from logic. For now, we default to 1 if hasBreak is true.
@@ -120,6 +137,15 @@ export const ClassFormModal: React.FC<ClassFormModalProps> = ({ isOpen, onClose,
             toast.error('O prazo de acesso automático do Autentique deve ser de pelo menos 1 dia.');
             return false;
           }
+        }
+        if (
+          formData.acesso_nexus &&
+          getNexusAccessMode(formData) === 'upsell' &&
+          formData.nexusVslPandaUrl?.trim() &&
+          !resolvePandaEmbedUrl(formData.nexusVslPandaUrl).isValid
+        ) {
+          toast.error('Informe uma URL HTTPS válida do Panda Video ou um ID válido para a VSL do Assistente Nexus.');
+          return false;
         }
         return true;
       case 2: // Structure
@@ -182,16 +208,10 @@ export const ClassFormModal: React.FC<ClassFormModalProps> = ({ isOpen, onClose,
 
     try {
       setLoading(true);
+      const normalizedNexus = normalizeNexusResourceFields(formData);
       const normalizedFormData: Partial<Class> = {
         ...formData,
-        acesso_nexus: Boolean(formData.acesso_nexus),
-        nexus_projetos_ids: formData.acesso_nexus
-          ? normalizeNexusProjectIds(formData.nexus_projetos_ids)
-          : [],
-        turma_simulados_nexus_id:
-          formData.acesso_nexus && formData.turma_simulados_nexus_id
-            ? formData.turma_simulados_nexus_id
-            : null,
+        ...normalizedNexus,
       };
       if (classToEdit && classToEdit.id) {
         await classService.updateClass(classToEdit.id, normalizedFormData, bannerDesktopFile, bannerMobileFile, bannerTabletFile);

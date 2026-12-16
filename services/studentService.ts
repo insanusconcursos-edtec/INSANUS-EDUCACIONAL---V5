@@ -2,6 +2,10 @@
 import { doc, getDoc, updateDoc, writeBatch, collection, query, where, getDocs, Timestamp, increment, orderBy, limit, setDoc, documentId, serverTimestamp } from 'firebase/firestore';
 import { db } from './firebase';
 import { checkUserHasFreePass, canAccessResource } from '@/utils/freePassUtils';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from './nexusAccessService';
 
 export const cleanObject = (obj: Record<string, any> | any[] | null | undefined): any => {
   if (obj === null || typeof obj !== 'object') return obj;
@@ -42,6 +46,9 @@ export interface StudentPlan extends Plan {
   accessId: string;
   expiryDate: string | Timestamp | null;
   isScholarship?: boolean;
+  acessoTurmaAtivo?: boolean;
+  acessoNexusAtivo?: boolean;
+  isNexusOnlyAccess?: boolean;
 }
 
 // === OPERATIONS ===
@@ -307,7 +314,7 @@ export const resetPlanStats = async (uid: string, planId: string) => {
 };
 
 /**
- * Fetches all plans the student has active access to.
+ * Fetches all plans the student has active access to (either plan enrollment or active Nexus add-on/courtesy).
  */
 export const getStudentPlans = async (uid: string): Promise<StudentPlan[]> => {
   const userRef = doc(db, 'users', uid);
@@ -315,67 +322,100 @@ export const getStudentPlans = async (uid: string): Promise<StudentPlan[]> => {
 
   if (!userSnap.exists()) throw new Error("Usuário não encontrado.");
 
-  const studentData = userSnap.data() as Student;
-  const activeAccesses = studentData.access?.filter(a => a.type === 'plan' && a.isActive) || [];
+  const studentData = { uid, ...(userSnap.data() as Student) };
+  const allAccesses = studentData.access || [];
+  const planAccesses = allAccesses.filter(a => a.type === 'plan');
+  const freePassAccess = allAccesses.find(a => (a.isFreePass || a.type === 'free_pass') && a.isActive);
+  const hasAddonNexusAccess = allAccesses.some(a => a.type === 'addon_nexus');
+  const nexusPlanGrants = (studentData.nexusAccesses || []).filter(
+    n => n.resourceType === 'plan' && n.resourceId
+  );
 
-  const hasFreePass = await checkUserHasFreePass({ uid, role: studentData.role, email: studentData.email, access: studentData.access }, studentData);
+  const [hasFreePass, activeCrossProjectIds] = await Promise.all([
+    checkUserHasFreePass(
+      { uid, role: studentData.role, email: studentData.email, access: studentData.access },
+      studentData
+    ),
+    getUserActiveCrossNexusProjectIds(studentData).catch(() => [] as number[])
+  ]);
 
-  let plansToFetch: { targetId?: string; accessId?: string; expiryDate?: any; isScholarship?: boolean }[] = [];
+  let candidatePlans: Plan[] = [];
 
-  if (hasFreePass) {
+  if (hasFreePass || hasAddonNexusAccess) {
     const plansSnap = await getDocs(collection(db, 'plans'));
-    const freePassAccess = studentData.access?.find(a => (a.isFreePass || a.type === 'free_pass') && a.isActive);
-
-    plansToFetch = plansSnap.docs
-      .map(docSnap => {
-        const pData = docSnap.data();
-        const accessCheck = canAccessResource(pData, studentData.email, studentData.role, true, false);
-        if (!accessCheck.allowed) return null;
-        return {
-          targetId: docSnap.id,
-          accessId: freePassAccess?.id || 'freepass',
-          expiryDate: freePassAccess?.diaFim || freePassAccess?.endDate,
-          isScholarship: false
-        };
-      })
-      .filter((p): p is NonNullable<typeof p> => p !== null);
-  } else {
-    plansToFetch = activeAccesses.map(a => ({
-      targetId: a.targetId,
-      accessId: a.id,
-      expiryDate: a.diaFim || a.endDate,
-      isScholarship: a.isScholarship || false
+    candidatePlans = plansSnap.docs.map(docSnap => ({
+      id: docSnap.id,
+      ...(docSnap.data() as Plan)
     }));
+  } else {
+    const candidateIds = new Set<string>();
+    planAccesses.forEach(a => {
+      if (a.targetId) candidateIds.add(a.targetId);
+    });
+    nexusPlanGrants.forEach(g => {
+      if (g.resourceId) candidateIds.add(g.resourceId);
+    });
+
+    if (candidateIds.size === 0) return [];
+
+    const fetched = await Promise.all(
+      Array.from(candidateIds).map(async (planId) => {
+        try {
+          const planSnap = await getDoc(doc(db, 'plans', planId));
+          if (!planSnap.exists()) return null;
+          return {
+            id: planSnap.id,
+            ...(planSnap.data() as Plan)
+          } as Plan;
+        } catch (e) {
+          console.error(`Error fetching plan ${planId}`, e);
+          return null;
+        }
+      })
+    );
+
+    candidatePlans = fetched.filter((p): p is Plan => p !== null);
   }
 
-  if (plansToFetch.length === 0) return [];
+  const resolvedPlans: StudentPlan[] = [];
 
-  // Fetch details for each plan
-  const planPromises = plansToFetch.map(async (access) => {
-    try {
-      const planRef = doc(db, 'plans', access.targetId!);
-      const planSnap = await getDoc(planRef);
-      
-      if (planSnap.exists()) {
-        const planData = planSnap.data() as Plan;
-        return {
-          ...planData,
-          id: planSnap.id,
-          accessId: access.accessId,
-          expiryDate: access.expiryDate,
-          isScholarship: access.isScholarship || false
-        } as StudentPlan;
-      }
-      return null;
-    } catch (e) {
-      console.error(`Error fetching plan ${access.targetId}`, e);
-      return null;
-    }
-  });
+  for (const planData of candidatePlans) {
+    const accessResult = checkResourceAndNexusAccess(studentData, planData, {
+      resourceType: 'plan',
+      hasFreePass,
+      activeCrossProjectIds
+    });
 
-  const results = await Promise.all(planPromises);
-  const uniquePlans = Array.from(new Map(results.filter((p): p is StudentPlan => p !== null).map(p => [p.id, p])).values());
-  return uniquePlans;
+    const hasAnyValidAccess = accessResult.acessoTurmaAtivo || accessResult.acessoNexusAtivo;
+    if (!hasAnyValidAccess) continue;
+
+    const accessCheck = canAccessResource(
+      planData,
+      studentData.email,
+      studentData.role,
+      hasFreePass,
+      hasAnyValidAccess
+    );
+    if (!accessCheck.visible) continue;
+
+    const matchingPlanAccess =
+      planAccesses.find(a => a.targetId === planData.id && a.isActive) ||
+      planAccesses.find(a => a.targetId === planData.id);
+    const matchingNexusGrant = nexusPlanGrants.find(g => g.resourceId === planData.id);
+
+    resolvedPlans.push({
+      ...planData,
+      id: planData.id,
+      accessId: matchingPlanAccess?.id || matchingNexusGrant?.id || freePassAccess?.id || 'freepass',
+      expiryDate: matchingPlanAccess?.diaFim || matchingPlanAccess?.endDate || freePassAccess?.diaFim || freePassAccess?.endDate || null,
+      isScholarship: matchingPlanAccess?.isScholarship || false,
+      acessoTurmaAtivo: accessResult.acessoTurmaAtivo,
+      acessoNexusAtivo: accessResult.acessoNexusAtivo,
+      isNexusOnlyAccess: accessResult.isNexusOnlyAccess
+    });
+  }
+
+  return Array.from(new Map(resolvedPlans.map(p => [p.id, p])).values());
 };
 
 /**

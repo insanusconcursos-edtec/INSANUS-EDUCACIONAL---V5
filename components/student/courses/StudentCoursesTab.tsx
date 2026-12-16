@@ -7,12 +7,16 @@ import { courseService } from '../../../services/courseService';
 import { getCategories, Category } from '../../../services/planService';
 import { getProducts } from '../../../services/productService';
 import { OnlineCourse } from '../../../types/course';
-import { TictoProduct } from '../../../types/product';
+import { Product } from '../../../types/product';
 import { StudentCourseCard } from './StudentCourseCard';
 import { CourseDetails } from './CourseDetails';
 import CheckoutModal from '../checkout/CheckoutModal';
 import { useStudyContext } from '../../../contexts/StudyContext';
 import { checkUserHasFreePass, canAccessResource } from '@/utils/freePassUtils';
+import {
+  checkResourceAndNexusAccess,
+  getUserActiveCrossNexusProjectIds
+} from '../../../services/nexusService';
 
 export function StudentCoursesTab() {
   const { courseId } = useParams<{ courseId: string }>();
@@ -24,12 +28,12 @@ export function StudentCoursesTab() {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedSubcategory, setSelectedSubcategory] = useState('');
   const [myCourses, setMyCourses] = useState<OnlineCourse[]>([]);
-  const [availableProducts, setAvailableProducts] = useState<TictoProduct[]>([]);
+  const [availableProducts, setAvailableProducts] = useState<Product[]>([]);
   const [filteredCourses, setFilteredCourses] = useState<OnlineCourse[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCourse, setSelectedCourse] = useState<OnlineCourse | null>(null);
-  const [checkoutProduct, setCheckoutProduct] = useState<TictoProduct | null>(null);
+  const [checkoutProduct, setCheckoutProduct] = useState<Product | null>(null);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
 
   // Update current product for support
@@ -62,31 +66,49 @@ export function StudentCoursesTab() {
                 getProducts()
             ]);
 
-            // LÓGICA CRUCIAL: Filtrar apenas cursos que o usuário tem acesso ou via Free Pass
-            const myAccessIds = (userData.access || [])
-                .filter((a: any) => a.type === 'course' && a.isActive)
-                .map((a: any) => a.targetId);
-
-            const hasFreePass = await checkUserHasFreePass({ uid: userData.uid, role: userData.role, email: userData.email, access: userData.access }, userData);
+            const [hasFreePass, activeCrossProjectIds] = await Promise.all([
+                checkUserHasFreePass({ uid: userData.uid, role: userData.role, email: userData.email, access: userData.access }, userData),
+                getUserActiveCrossNexusProjectIds(userData).catch(() => [] as number[])
+            ]);
             const freePassAccess = (userData.access || []).find((a: any) => (a.isFreePass || a.type === 'free_pass') && a.isActive);
 
-            const allowedCourses = allCourses
-                .filter(course => {
-                    const hasDirect = myAccessIds.includes(course.id);
-                    const accessCheck = canAccessResource(course, userData.email, userData.role, hasFreePass, hasDirect);
-                    return accessCheck.visible;
+            // Avalia acesso independente (Turma + Assistente Nexus + Desbloqueio Cruzado) para cada curso
+            const evaluatedCourses = allCourses.map((course) => {
+                const accessStatus = checkResourceAndNexusAccess(userData, course, {
+                    resourceType: 'course',
+                    hasFreePass,
+                    activeCrossProjectIds
+                });
+                return { course, accessStatus };
+            });
+
+            // IDs com matrícula de turma ativa/vigente (para saber o que ainda pode ser renovado/comprado na loja)
+            const activeTurmaCourseIds = evaluatedCourses
+                .filter(({ accessStatus }) => accessStatus.acessoTurmaAtivo)
+                .map(({ course }) => course.id);
+
+            // Regra de Vitrine: o card só fica bloqueado/oculto se !acessoTurmaAtivo && !acessoNexusAtivo
+            const allowedCourses = evaluatedCourses
+                .filter(({ course, accessStatus }) => {
+                    const hasAnyValidAccess = accessStatus.acessoTurmaAtivo || accessStatus.acessoNexusAtivo;
+                    const accessCheck = canAccessResource(course, userData.email, userData.role, hasFreePass, hasAnyValidAccess);
+                    return accessCheck.visible && hasAnyValidAccess;
                 })
-                .map(course => {
+                .map(({ course, accessStatus }) => {
                     const accessIndex = (userData.access || []).findIndex((a: any) => 
                         a.targetId === course.id && a.type === 'course' && a.isActive
                     );
                     const access = accessIndex !== -1 ? userData.access[accessIndex] : freePassAccess;
-                    const hasDirect = myAccessIds.includes(course.id);
-                    const accessCheck = canAccessResource(course, userData.email, userData.role, hasFreePass, hasDirect);
+                    const hasAnyValidAccess = accessStatus.acessoTurmaAtivo || accessStatus.acessoNexusAtivo;
+                    const accessCheck = canAccessResource(course, userData.email, userData.role, hasFreePass, hasAnyValidAccess);
                     
                     // Fallback logic for dates
-                    const startDate = access?.diaInicio || access?.startDate || access?.grantedAt || access?.createdAt || access?.starts_at || access?.startsAt;
-                    const endDate = access?.diaFim || access?.endDate || access?.expiresAt || access?.expires_at || access?.finishedAt;
+                    const startDate = accessStatus.acessoTurmaAtivo
+                        ? (access?.diaInicio || access?.startDate || access?.grantedAt || access?.createdAt || access?.starts_at || access?.startsAt)
+                        : undefined;
+                    const endDate = accessStatus.acessoTurmaAtivo
+                        ? (access?.diaFim || access?.endDate || access?.expiresAt || access?.expires_at || access?.finishedAt)
+                        : undefined;
                     const grantedAt = access?.createdAt || access?.grantedAt || access?.diaInicio || access?.startsAt;
 
                     return { 
@@ -98,15 +120,19 @@ export function StudentCoursesTab() {
                         endDate,
                         orderIndex: access?.orderIndex || 0,
                         accessIndex: accessIndex !== -1 ? accessIndex : 999,
-                        isScholarship: access?.isScholarship || false
+                        isScholarship: access?.isScholarship || false,
+                        acessoTurmaAtivo: accessStatus.acessoTurmaAtivo,
+                        acessoNexusAtivo: accessStatus.acessoNexusAtivo,
+                        isNexusOnlyAccess: accessStatus.isNexusOnlyAccess
                     };
                 })
                 .sort((a, b) => a.accessIndex - b.accessIndex);
 
-            // Filtrar produtos que o usuário ainda NÃO tem e que dão acesso a cursos
+            // Filtrar produtos que o usuário ainda NÃO tem matrícula ativa de turma e que dão acesso a cursos
             const unownedProducts = hasFreePass ? [] : allProducts.filter(product => {
-                const productCourseIds = product.linkedResources.onlineCourses || [];
-                return productCourseIds.length > 0 && productCourseIds.some(cid => !myAccessIds.includes(cid));
+                if (product.type === 'ADDON_NEXUS') return false;
+                const productCourseIds = product.linkedResources?.onlineCourses || [];
+                return productCourseIds.length > 0 && productCourseIds.some(cid => !activeTurmaCourseIds.includes(cid));
             });
 
             setMyCourses(allowedCourses);
@@ -300,6 +326,7 @@ export function StudentCoursesTab() {
                                     key={course.id} 
                                     course={course} 
                                     isMaintenance={isMaintenance}
+                                    isNexusOnlyAccess={Boolean((course as any).isNexusOnlyAccess)}
                                     onClick={() => setSelectedCourse(course)}
                                 />
                             );
@@ -330,6 +357,7 @@ export function StudentCoursesTab() {
                                     key={course.id} 
                                     course={course} 
                                     isMaintenance={isMaintenance}
+                                    isNexusOnlyAccess={Boolean((course as any).isNexusOnlyAccess)}
                                     onClick={() => setSelectedCourse(course)}
                                 />
                             );

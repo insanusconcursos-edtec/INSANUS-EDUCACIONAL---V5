@@ -42,6 +42,12 @@ interface UserAccess {
   orderIndex?: number;
   revokedAt?: Date;
   sourceProductId?: string; // ID do documento de acesso do Produto que gerou estes sub-recursos
+  nexusProjetosIds?: number[];
+  nexusTargetResources?: {
+    plans?: string[];
+    onlineCourses?: string[];
+    presentialClasses?: string[];
+  };
 }
 
 interface Resources {
@@ -50,6 +56,29 @@ interface Resources {
   presentialClasses?: string[];
   simulated?: string[];
   liveEvents?: string[];
+}
+
+interface NexusAccessGrantRecord {
+  id: string;
+  resourceType: 'course' | 'plan' | 'presential_class' | 'product';
+  resourceId: string;
+  resourceTitle: string;
+  origin: 'upsell_purchase' | 'admin_courtesy' | 'free_pass';
+  isLifetime: boolean;
+  days: number | null;
+  grantedAt: Timestamp;
+  expiresAt: Timestamp | null;
+  isActive: boolean;
+  productId?: string | null;
+  offerId?: string | null;
+  sourceProductAccessId?: string | null;
+  nexusProjetosIds?: number[];
+  nexusTargetResources?: {
+    plans?: string[];
+    onlineCourses?: string[];
+    presentialClasses?: string[];
+  };
+  revokedAt?: Timestamp | Date | null;
 }
 
 export const provisionPurchase = async (customerData: CustomerData, targetId: string, origin: 'ticto' | 'mp' | 'pagarme' = 'pagarme', metadata: any = {}) => {
@@ -82,6 +111,12 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
     };
     let productType: string = 'DIGITAL';
     let productDocId = '';
+    let productNexusProjetosIds: number[] = [];
+    let productNexusTargetResources: {
+      plans?: string[];
+      onlineCourses?: string[];
+      presentialClasses?: string[];
+    } | null = null;
 
     if (origin === 'ticto' || origin === 'mp' || origin === 'pagarme') {
       console.log(`[PROVISIONING] 🔍 Buscando produto para ID: ${safeTargetId}`);
@@ -113,12 +148,39 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
         return Number(productData.accessDays || productData.validity || 365);
       };
 
+      const extractNexusAddonMeta = (data: any) => {
+        const rawIds = Array.isArray(data?.nexus_projetos_ids) ? data.nexus_projetos_ids : [];
+        productNexusProjetosIds = Array.from(
+          new Set(
+            rawIds
+              .map((id: unknown) => Number(id))
+              .filter((id: number) => Number.isInteger(id) && id > 0)
+          )
+        );
+        if (data?.nexusTargetResources && typeof data.nexusTargetResources === 'object') {
+          productNexusTargetResources = {
+            plans: Array.isArray(data.nexusTargetResources.plans) ? data.nexusTargetResources.plans : [],
+            onlineCourses: Array.isArray(data.nexusTargetResources.onlineCourses) ? data.nexusTargetResources.onlineCourses : [],
+            presentialClasses: Array.isArray(data.nexusTargetResources.presentialClasses) ? data.nexusTargetResources.presentialClasses : [],
+          };
+        } else {
+          productNexusTargetResources = null;
+        }
+      };
+
+      const findOfferFromMetadata = (data: any) => {
+        if (!metadata?.offerId || !Array.isArray(data?.offers)) return undefined;
+        return data.offers.find((o: any) => String(o.id) === String(metadata.offerId));
+      };
+
       const setProductData = (data: any, id: string, matchingOffer?: any) => {
+        const resolvedOffer = matchingOffer || findOfferFromMetadata(data);
         productDocId = id;
-        productName = matchingOffer?.name || data.name;
-        accessDays = parseAccessDays(data, matchingOffer);
+        productName = resolvedOffer?.name || data.name;
+        accessDays = parseAccessDays(data, resolvedOffer);
         linkedResources = data.linkedResources || linkedResources;
         productType = data.type || 'DIGITAL';
+        extractNexusAddonMeta(data);
       };
 
       if (!productsSnapshot.empty) {
@@ -130,14 +192,16 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
         const tictoProductSnap = await dbAdmin.collection('ticto_products').doc(safeTargetId).get();
         if (tictoProductSnap.exists) {
           const productData = tictoProductSnap.data();
+          const matchedOffer = findOfferFromMetadata(productData);
           productDocId = tictoProductSnap.id;
           productName = productData?.name || productData?.title || 'Produto';
-          accessDays = parseAccessDays(productData);
+          accessDays = parseAccessDays(productData, matchedOffer);
           productType = productData?.type || 'DIGITAL';
+          extractNexusAddonMeta(productData);
           
           if (productData?.linkedResources) {
             linkedResources = productData.linkedResources;
-          } else {
+          } else if (productType !== 'ADDON_NEXUS') {
             linkedResources.onlineCourses.push(safeTargetId);
           }
           console.log(`[PROVISIONING] ✅ Produto encontrado em 'ticto_products': ${productName}`);
@@ -155,8 +219,9 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
               productDocId = doc.id;
               productName = matchingOffer.name || matchingOffer.title || data.name || 'Produto via Oferta';
               accessDays = parseAccessDays(data, matchingOffer);
-              linkedResources = data.linkedResources || { onlineCourses: [doc.id] };
               productType = data.type || 'DIGITAL';
+              extractNexusAddonMeta(data);
+              linkedResources = data.linkedResources || (productType === 'ADDON_NEXUS' ? linkedResources : { onlineCourses: [doc.id] });
               foundByOffer = true;
               console.log(`[PROVISIONING] ✅ Produto encontrado via Oferta (${safeTargetId}) em 'ticto_products': ${productName}`);
               break;
@@ -280,6 +345,195 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
       });
     }
 
+    // Se for um Adicional Assistente Nexus (ADDON_NEXUS), concede registro explícito de desbloqueio
+    // e registra em users/{uid}.nexusAccesses com data de expiração 100% independente da turma
+    const nexusAccessesToGrant: NexusAccessGrantRecord[] = [];
+    if (productType === 'ADDON_NEXUS') {
+      const addonTargetId = productDocId || safeTargetId;
+      const isLifetimeAddon = accessDays === -1 || accessDays === null || accessDays === undefined;
+      const addonDays = isLifetimeAddon ? null : Math.max(1, Math.floor(Number(accessDays)));
+      const nowTimestamp = Timestamp.now();
+      const addonExpiresAt = isLifetimeAddon ? null : Timestamp.fromDate(expirationDate);
+      const offerIdStr = metadata?.offerId ? String(metadata.offerId) : null;
+
+      accessesToGrant.push({
+        id: crypto.randomUUID(),
+        type: 'addon_nexus',
+        targetId: addonTargetId,
+        externalId: origin === 'ticto' ? safeTargetId : '',
+        title: productName,
+        days: accessDays,
+        diaInicio: nowTimestamp,
+        diaFim: Timestamp.fromDate(expirationDate),
+        startDate: nowTimestamp,
+        endDate: Timestamp.fromDate(expirationDate),
+        isActive: true,
+        sourceProductId: productAccessId || undefined,
+        nexusProjetosIds: productNexusProjetosIds,
+        ...(productNexusTargetResources ? { nexusTargetResources: productNexusTargetResources } : {})
+      });
+
+      // Resolver recursos desbloqueados pelo ADDON_NEXUS (tanto vinculados no produto quanto via nexusUpsellProductId no recurso)
+      const resolvedTargets = new Map<string, {
+        resourceType: 'course' | 'plan' | 'presential_class';
+        resourceId: string;
+        resourceTitle: string;
+        nexusProjetosIds: number[];
+      }>();
+
+      const mergeProjectIds = (existing: number[], incoming: unknown): number[] => {
+        const extra = Array.isArray(incoming)
+          ? incoming.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        return Array.from(new Set([...existing, ...extra]));
+      };
+
+      const addTarget = (
+        resourceType: 'course' | 'plan' | 'presential_class',
+        resourceId: string,
+        resourceTitle: string,
+        extraProjIds?: unknown
+      ) => {
+        if (!resourceId) return;
+        const key = `${resourceType}:${resourceId}`;
+        const prev = resolvedTargets.get(key);
+        const mergedProjects = mergeProjectIds(
+          prev ? prev.nexusProjetosIds : [...productNexusProjetosIds],
+          extraProjIds
+        );
+        resolvedTargets.set(key, {
+          resourceType,
+          resourceId,
+          resourceTitle: resourceTitle || prev?.resourceTitle || productName,
+          nexusProjetosIds: mergedProjects
+        });
+      };
+
+      // A) Recursos explicitamente listados no produto ADDON_NEXUS
+      const directTargetSources: Array<{
+        ids: string[];
+        resourceType: 'course' | 'plan' | 'presential_class';
+        collectionName: string;
+        fallbackTitle: string;
+      }> = [
+        {
+          ids: productNexusTargetResources?.onlineCourses || [],
+          resourceType: 'course',
+          collectionName: 'online_courses',
+          fallbackTitle: 'Curso Online'
+        },
+        {
+          ids: productNexusTargetResources?.plans || [],
+          resourceType: 'plan',
+          collectionName: 'plans',
+          fallbackTitle: 'Plano de Estudos'
+        },
+        {
+          ids: productNexusTargetResources?.presentialClasses || [],
+          resourceType: 'presential_class',
+          collectionName: 'classes',
+          fallbackTitle: 'Turma Presencial'
+        }
+      ];
+
+      for (const source of directTargetSources) {
+        for (const resId of source.ids) {
+          let title = source.fallbackTitle;
+          let resProjIds: unknown = [];
+          try {
+            const snap = await dbAdmin.collection(source.collectionName).doc(resId).get();
+            if (snap.exists) {
+              const d = snap.data();
+              title = d?.title || d?.name || title;
+              resProjIds = d?.nexus_projetos_ids || [];
+            }
+          } catch (err) {
+            console.error(`[PROVISIONING] Erro ao consultar ${source.collectionName}/${resId} para ADDON_NEXUS:`, err);
+          }
+          addTarget(source.resourceType, resId, title, resProjIds);
+        }
+      }
+
+      // B) Recursos que apontam para este produto via nexusUpsellProductId
+      const reverseLookupCollections: Array<{
+        collectionName: string;
+        resourceType: 'course' | 'plan' | 'presential_class';
+        fallbackTitle: string;
+      }> = [
+        { collectionName: 'online_courses', resourceType: 'course', fallbackTitle: 'Curso Online' },
+        { collectionName: 'plans', resourceType: 'plan', fallbackTitle: 'Plano de Estudos' },
+        { collectionName: 'classes', resourceType: 'presential_class', fallbackTitle: 'Turma Presencial' }
+      ];
+
+      for (const col of reverseLookupCollections) {
+        try {
+          const linkedSnap = await dbAdmin
+            .collection(col.collectionName)
+            .where('nexusUpsellProductId', '==', addonTargetId)
+            .get();
+
+          linkedSnap.docs.forEach((d) => {
+            const data = d.data();
+            addTarget(
+              col.resourceType,
+              d.id,
+              data?.title || data?.name || col.fallbackTitle,
+              data?.nexus_projetos_ids
+            );
+          });
+        } catch (err) {
+          console.error(`[PROVISIONING] Erro no reverse lookup de ${col.collectionName} para ADDON_NEXUS:`, err);
+        }
+      }
+
+      if (resolvedTargets.size > 0) {
+        resolvedTargets.forEach((target) => {
+          nexusAccessesToGrant.push({
+            id: crypto.randomUUID(),
+            resourceType: target.resourceType,
+            resourceId: target.resourceId,
+            resourceTitle: target.resourceTitle,
+            origin: 'upsell_purchase',
+            isLifetime: isLifetimeAddon,
+            days: addonDays,
+            grantedAt: nowTimestamp,
+            expiresAt: addonExpiresAt,
+            isActive: true,
+            productId: addonTargetId,
+            offerId: offerIdStr,
+            sourceProductAccessId: productAccessId || null,
+            nexusProjetosIds: target.nexusProjetosIds,
+            revokedAt: null
+          });
+        });
+      } else {
+        // Fallback garantido quando o produto ADDON_NEXUS libera projetos diretos sem recurso específico vinculado
+        nexusAccessesToGrant.push({
+          id: crypto.randomUUID(),
+          resourceType: 'product',
+          resourceId: addonTargetId,
+          resourceTitle: productName,
+          origin: 'upsell_purchase',
+          isLifetime: isLifetimeAddon,
+          days: addonDays,
+          grantedAt: nowTimestamp,
+          expiresAt: addonExpiresAt,
+          isActive: true,
+          productId: addonTargetId,
+          offerId: offerIdStr,
+          sourceProductAccessId: productAccessId || null,
+          nexusProjetosIds: productNexusProjetosIds,
+          ...(productNexusTargetResources ? { nexusTargetResources: productNexusTargetResources } : {}),
+          revokedAt: null
+        });
+      }
+
+      console.log(
+        `[PROVISIONING] ✅ Adicional Assistente Nexus preparado para liberação: ${productName} ` +
+        `(prazo: ${isLifetimeAddon ? 'vitalício' : `${addonDays}d`}, registros nexusAccesses: ${nexusAccessesToGrant.length})`
+      );
+    }
+
     // ACHATAMENTO (Flattening)
     const resourcesArray: { id: string; type: string }[] = [];
     if (linkedResources.plans) linkedResources.plans.forEach((id: string) => resourcesArray.push({ id, type: 'plan' }));
@@ -361,7 +615,7 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
       const productsToGrant = accessesToGrant.filter(a => a.type === 'product');
       const regularAccessToGrant = accessesToGrant.filter(a => a.type !== 'product');
 
-      const newUserDoc = {
+      const newUserDoc: Record<string, any> = {
         uid: userRecord.uid,
         name: customerData.name,
         email: customerData.email,
@@ -373,6 +627,10 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
         access: regularAccessToGrant,
         products: productsToGrant
       };
+
+      if (nexusAccessesToGrant.length > 0) {
+        newUserDoc.nexusAccesses = nexusAccessesToGrant;
+      }
 
       await dbAdmin.collection('users').doc(userRecord.uid).set(newUserDoc);
       await sendWelcomeEmail(customerData.name, customerData.email, generatedPassword, productName);
@@ -395,6 +653,10 @@ export const provisionPurchase = async (customerData: CustomerData, targetId: st
       
       if (productsToGrant.length > 0) {
         updateData.products = FieldValue.arrayUnion(...productsToGrant);
+      }
+
+      if (nexusAccessesToGrant.length > 0) {
+        updateData.nexusAccesses = FieldValue.arrayUnion(...nexusAccessesToGrant);
       }
       
       if (!userData.cpf && cpf) updateData.cpf = cpf;
@@ -495,30 +757,66 @@ export const revokePurchase = async (email: string, externalProductId: string) =
 
     const userData = userDoc.data() || {};
     const currentAccess = (userData.access || []) as UserAccess[];
-    // _currentProducts is not used but kept for reference
-    // const _currentProducts = userData.products || [];
+    const currentProducts = (userData.products || []) as UserAccess[];
+    const currentNexusAccesses = (userData.nexusAccesses || []) as NexusAccessGrantRecord[];
 
-    // 3. Percorre o array access do utilizador. Para cada item de acesso que corresponda ao produto cancelado, ou que foi gerado por ele, altere a propriedade isActive para false
-    let hasChanges = false;
-    
-    // Primeiro, identificamos o ID do registro de acesso do produto principal
-    const productAccessItems = currentAccess.filter(acc => acc.externalId === safeProductId && acc.type === 'product');
-    const productAccessIds = productAccessItems.map(p => p.id);
+    // 3. Percorre o array access, products e nexusAccesses do utilizador.
+    let hasAccessChanges = false;
+    let hasProductsChanges = false;
+    let hasNexusChanges = false;
+
+    // Identificar os IDs dos registros de acesso do produto principal (em access e products)
+    const matchingProductAccessItems = [...currentAccess, ...currentProducts].filter(
+      acc =>
+        acc.type === 'product' &&
+        (acc.externalId === safeProductId || acc.targetId === safeProductId)
+    );
+    const productAccessIds = matchingProductAccessItems.map(p => p.id);
 
     const updatedAccess = currentAccess.map((acc: UserAccess) => {
-      const isDirectMatch = acc.externalId === safeProductId;
-      const isChildMatch = acc.sourceProductId && productAccessIds.includes(acc.sourceProductId);
+      const isDirectMatch =
+        acc.externalId === safeProductId ||
+        (acc.type === 'addon_nexus' && acc.targetId === safeProductId);
+      const isChildMatch = Boolean(acc.sourceProductId && productAccessIds.includes(acc.sourceProductId));
 
       if ((isDirectMatch || isChildMatch) && acc.isActive !== false) {
-        hasChanges = true;
+        hasAccessChanges = true;
         return { ...acc, isActive: false, revokedAt: new Date() };
       }
       return acc;
     });
 
-    if (hasChanges) {
-      // 4. Salva o array access atualizado no documento do utilizador
-      await userRef.update({ access: updatedAccess });
+    const updatedProducts = currentProducts.map((acc: UserAccess) => {
+      const isMatch = acc.externalId === safeProductId || acc.targetId === safeProductId;
+      if (isMatch && acc.isActive !== false) {
+        hasProductsChanges = true;
+        return { ...acc, isActive: false, revokedAt: new Date() };
+      }
+      return acc;
+    });
+
+    // Revogar apenas acessos Nexus originados de compra upsell deste produto (preservando cortesias manuais)
+    const updatedNexusAccesses = currentNexusAccesses.map((grant: NexusAccessGrantRecord) => {
+      if (grant.origin !== 'upsell_purchase') return grant;
+      const isProductMatch = grant.productId === safeProductId || grant.resourceId === safeProductId;
+      const isSourceMatch = Boolean(
+        grant.sourceProductAccessId && productAccessIds.includes(grant.sourceProductAccessId)
+      );
+
+      if ((isProductMatch || isSourceMatch) && grant.isActive !== false) {
+        hasNexusChanges = true;
+        return { ...grant, isActive: false, revokedAt: Timestamp.now() };
+      }
+      return grant;
+    });
+
+    if (hasAccessChanges || hasProductsChanges || hasNexusChanges) {
+      const updatePayload: Record<string, any> = {};
+      if (hasAccessChanges) updatePayload.access = updatedAccess;
+      if (hasProductsChanges) updatePayload.products = updatedProducts;
+      if (hasNexusChanges) updatePayload.nexusAccesses = updatedNexusAccesses;
+
+      await userRef.update(updatePayload);
       console.log(`[REVOGAÇÃO] Acessos revogados para o usuário ${email} referente ao produto ${safeProductId}`);
     } else {
       console.log(`[REVOGAÇÃO] Nenhum acesso ativo encontrado para revogar do usuário ${email} referente ao produto ${safeProductId}`);
