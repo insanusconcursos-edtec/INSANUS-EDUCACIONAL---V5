@@ -1,6 +1,5 @@
-
 import React from 'react';
-import { Edit, Trash2, Copy, ExternalLink, Layers } from 'lucide-react';
+import { Edit, Trash2, Copy, ExternalLink, Layers, Lock, Sparkles, Image as ImageIcon } from 'lucide-react';
 import { Plan } from '../../services/planService';
 import { useNavigate } from 'react-router-dom';
 
@@ -9,111 +8,162 @@ interface PlanCardProps {
   onEdit: (plan: Plan) => void;
   onDelete: (plan: Plan) => void;
   onDuplicate: (plan: Plan, e: React.MouseEvent) => void;
+  className?: string;
 }
 
-const PlanCard: React.FC<PlanCardProps> = ({ plan, onEdit, onDelete, onDuplicate }) => {
+const PlanCard: React.FC<PlanCardProps> = ({
+  plan,
+  onEdit,
+  onDelete,
+  onDuplicate,
+  className = ''
+}) => {
   const navigate = useNavigate();
+  const isDraft = plan.published === false;
+  const formattedUnlockDate = plan.unlockDate
+    ? plan.unlockDate.split('-').reverse().join('/')
+    : '';
+
+  const metadataLine = [plan.organ, plan.subcategory].filter(Boolean).join(' · ');
 
   return (
-    <div className="group flex flex-col bg-zinc-900 border border-zinc-800/80 rounded-2xl overflow-hidden transition-all duration-300 hover:border-brand-red/50 hover:shadow-[0_0_20px_rgba(255,0,0,0.15)] h-full">
-      {/* Image Section - Clickable to enter editor */}
-      <div 
-        className="relative aspect-square overflow-hidden bg-zinc-950 cursor-pointer"
+    <div
+      className={`group flex flex-col bg-[#0C0D10] border border-white/[0.09] hover:border-white/[0.24] rounded-[14px] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_14px_34px_-18px_rgba(0,0,0,0.85)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_24px_48px_-18px_rgba(0,0,0,0.95)] hover:-translate-y-1 transition-all duration-300 ${className}`}
+    >
+      {/* Capa Vertical Padrão Netflix 474x1000 — Clicável para abrir o editor do plano */}
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => navigate(`/admin/plans/${plan.id}`)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            navigate(`/admin/plans/${plan.id}`);
+          }
+        }}
+        className="relative aspect-[474/1000] w-full overflow-hidden bg-[#08090C] cursor-pointer"
       >
         {plan.imageUrl ? (
-            <img 
-            src={plan.imageUrl} 
-            alt={plan.title} 
-            className="w-full h-full object-cover transition-all duration-700 scale-100 group-hover:scale-110 opacity-70 group-hover:opacity-100 grayscale-[0.3] group-hover:grayscale-0" 
-            />
+          <img
+            src={plan.imageUrl}
+            alt={plan.title}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] ${
+              plan.isBlocked || isDraft ? 'opacity-65 saturate-75' : ''
+            }`}
+          />
         ) : (
-            <div className="w-full h-full flex items-center justify-center text-zinc-700">
-                <span className="text-[10px] font-black uppercase">Sem Imagem</span>
-            </div>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 px-4 text-center bg-gradient-to-b from-[#12141A] to-[#08090C] text-[#52525B]">
+            <ImageIcon className="w-7 h-7" strokeWidth={1.5} />
+            <span className="z-kicker !text-[#71717A]">Capa 474×1000</span>
+          </div>
         )}
-        
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-900 via-transparent to-transparent"></div>
-        
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-black/40 backdrop-blur-[2px]">
-            <span className="flex items-center gap-2 px-4 py-2 bg-brand-red text-white text-[10px] font-black uppercase tracking-widest rounded-lg shadow-lg transform scale-95 group-hover:scale-100 transition-transform">
-                <Layers size={14} /> Gerenciar Conteúdo
-            </span>
-        </div>
 
-        {/* Badges */}
-        <div className="absolute top-4 right-4 flex flex-col items-end gap-1.5 pointer-events-none">
+        {/* Scrim cinematográfico na base para garantia de contraste AA sobre qualquer arte */}
+        <div className="absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-[#050507] via-[#050507]/75 to-transparent pointer-events-none" />
+        <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 to-transparent pointer-events-none" />
+
+        {/* Indicadores superiores discretos em vidro fosco (somente estados funcionais reais) */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2 pointer-events-none z-10">
+          <div className="flex flex-col items-start gap-1.5">
             {plan.isBlocked && (
-                 <span className="bg-amber-500/90 backdrop-blur-md text-[8px] font-black text-black px-2 py-1 rounded uppercase tracking-tighter flex items-center gap-1 shadow-lg">
-                    🔒 BLOQUEADO {plan.unlockDate ? `(${plan.unlockDate.split('-').reverse().join('/')})` : ''}
-                 </span>
+              <span className="inline-flex items-center gap-1 bg-black/70 backdrop-blur-md border border-amber-500/35 text-amber-300 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-[0.06em] z-num">
+                <Lock className="w-2.5 h-2.5 shrink-0" />
+                {formattedUnlockDate ? `Bloqueado · ${formattedUnlockDate}` : 'Bloqueado'}
+              </span>
             )}
-            <span className="bg-brand-black/90 backdrop-blur-md text-[8px] font-black text-zinc-300 px-2 py-1 rounded border border-zinc-700 uppercase tracking-tighter">
-                {plan.category}
+            {!plan.isBlocked && isDraft && (
+              <span className="inline-flex items-center bg-black/70 backdrop-blur-md border border-white/15 text-[#D4D4D8] text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-[0.06em]">
+                Rascunho
+              </span>
+            )}
+          </div>
+
+          {plan.acesso_nexus && (
+            <span className="inline-flex items-center gap-1 bg-black/70 backdrop-blur-md border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-[0.06em] shrink-0">
+              <Sparkles className="w-2.5 h-2.5 shrink-0" />
+              Nexus
             </span>
-            {plan.subcategory && (
-                 <span className="bg-brand-red text-[8px] font-black text-white px-2 py-1 rounded uppercase tracking-tighter shadow-lg shadow-brand-red/20">
-                    {plan.subcategory}
-                 </span>
-            )}
+          )}
         </div>
 
-        {/* Info Overlay */}
-        <div className="absolute bottom-4 left-4 right-4 pointer-events-none">
-             <h3 className="text-xl font-black text-white uppercase tracking-tighter leading-none mb-1 group-hover:text-brand-red transition-colors line-clamp-2">{plan.title}</h3>
-             <p className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest">{plan.organ}</p>
+        {/* Overlay de ação no hover estilo estúdio Netflix */}
+        <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-[1.5px] opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-10">
+          <span className="z-btn-hero !min-h-[36px] !px-4 !text-xs !rounded-lg transform scale-95 group-hover:scale-100 transition-transform duration-200">
+            <Layers className="w-3.5 h-3.5" />
+            <span>Gerenciar</span>
+          </span>
+        </div>
+
+        {/* Metadados editoriais e título ancorados na base do pôster */}
+        <div className="absolute bottom-3.5 left-3.5 right-3.5 z-10 pointer-events-none space-y-1">
+          {metadataLine && (
+            <p className="z-kicker !text-zinc-300 truncate" title={metadataLine}>
+              {metadataLine}
+            </p>
+          )}
+          <h3
+            className="text-[14px] font-bold text-[#F4F4F5] tracking-[-0.015em] leading-snug line-clamp-2 drop-shadow-sm"
+            title={plan.title}
+          >
+            {plan.title}
+          </h3>
         </div>
       </div>
 
-      {/* Actions Section */}
-      <div className="p-3 bg-zinc-950/80 flex gap-2 border-t border-zinc-800/50 mt-auto">
-        <button 
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit(plan);
-            }}
-            className="flex-1 flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white font-bold py-2 rounded-lg text-[10px] uppercase transition-all tracking-widest"
+      {/* Barra de ações táticas enxuta no rodapé */}
+      <div className="px-2.5 py-2 bg-[#0C0D10] border-t border-white/[0.08] flex items-center gap-1.5 mt-auto">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(plan);
+          }}
+          className="flex-1 h-8 px-2.5 inline-flex items-center justify-center gap-1.5 bg-[#12141A] hover:bg-[#181B22] border border-white/[0.08] hover:border-white/[0.18] rounded-lg text-[11px] font-medium text-[#E4E4E7] hover:text-white transition-colors whitespace-nowrap"
         >
-            <Edit size={12} />
-            Metadados
+          <Edit className="w-3.5 h-3.5 text-[#A1A1AA]" strokeWidth={1.75} />
+          <span>Metadados</span>
         </button>
-        
-        <button 
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDuplicate(plan, e);
-            }}
-            className="p-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-zinc-500 hover:text-white transition-all"
-            title="Duplicar"
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDuplicate(plan, e);
+          }}
+          className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#12141A] hover:bg-[#181B22] border border-white/[0.08] hover:border-white/[0.18] text-[#A1A1AA] hover:text-[#F4F4F5] transition-colors shrink-0"
+          title="Duplicar plano"
+          aria-label={`Duplicar ${plan.title}`}
         >
-            <Copy size={14} />
+          <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
         </button>
-        
+
         {plan.purchaseLink && (
-            <a 
-                href={plan.purchaseLink} 
-                onClick={(e) => e.stopPropagation()}
-                target="_blank" 
-                rel="noreferrer"
-                className="p-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-zinc-500 hover:text-brand-red transition-all"
-                title="Link de Venda"
-            >
-                <ExternalLink size={14} />
-            </a>
+          <a
+            href={plan.purchaseLink}
+            onClick={(e) => e.stopPropagation()}
+            target="_blank"
+            rel="noreferrer"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#12141A] hover:bg-[#181B22] border border-white/[0.08] hover:border-white/[0.18] text-[#A1A1AA] hover:text-[#F4F4F5] transition-colors shrink-0"
+            title="Abrir link de venda"
+            aria-label={`Link de venda de ${plan.title}`}
+          >
+            <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </a>
         )}
 
-        <button 
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (plan.id) onDelete(plan);
-            }}
-            className="p-2 bg-zinc-900 hover:bg-red-900/20 border border-zinc-800 hover:border-red-900 rounded-lg text-zinc-500 hover:text-red-500 transition-all"
-            title="Excluir"
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (plan.id) onDelete(plan);
+          }}
+          className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[#12141A] hover:bg-[#DC2626]/12 border border-white/[0.08] hover:border-[#DC2626]/35 text-[#71717A] hover:text-[#EF4444] transition-colors shrink-0"
+          title="Excluir plano"
+          aria-label={`Excluir ${plan.title}`}
         >
-            <Trash2 size={14} />
+          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
         </button>
       </div>
     </div>

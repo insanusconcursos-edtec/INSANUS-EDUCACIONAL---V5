@@ -718,7 +718,7 @@ export const StudentGoalCard: React.FC<StudentGoalCardProps> = ({ goal, onStart,
                                         className={`
                                             p-1.5 rounded-full transition-all flex-shrink-0
                                             ${isVideoDone ? 'bg-emerald-500/20 text-emerald-500' : 
-                                              isActive ? 'bg-[var(--plan-theme)] text-white' : 
+                                              isActive ? 'bg-[var(--plan-theme)] text-[var(--plan-theme-fg)]' : 
                                               'bg-zinc-900 text-zinc-400 group-hover:text-white group-hover:bg-zinc-700'}
                                         `}
                                     >
@@ -999,7 +999,7 @@ export const StudentGoalCard: React.FC<StudentGoalCardProps> = ({ goal, onStart,
                     e.stopPropagation();
                     handleConfirmCompletion();
                     }}
-                    className="flex-1 px-4 py-2 bg-[var(--plan-theme)] hover:brightness-110 text-white rounded-lg font-bold transition-colors shadow-lg shadow-[var(--plan-theme)]/20 text-xs uppercase tracking-widest"
+                    className="flex-1 px-4 py-2 bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] rounded-lg font-bold transition-colors shadow-lg shadow-[var(--plan-theme)]/20 text-xs uppercase tracking-widest"
                 >
                     SIM, CONCLUIR
                 </button>

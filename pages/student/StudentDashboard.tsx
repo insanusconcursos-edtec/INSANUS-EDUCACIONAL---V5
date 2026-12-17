@@ -1831,7 +1831,7 @@ const StudentDashboard: React.FC = () => {
             <button 
                 onClick={handleGenerateNextWeeks}
                 disabled={isGeneratingNext}
-                className="w-full md:w-auto px-8 py-4 bg-[var(--plan-theme)] hover:brightness-110 text-white font-black text-sm rounded-xl uppercase tracking-wider transition-all shadow-lg shadow-[var(--plan-theme)]/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full md:w-auto px-8 py-4 bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] font-black text-sm rounded-xl uppercase tracking-wider transition-all shadow-lg shadow-[var(--plan-theme)]/20 flex items-center justify-center gap-2 disabled:opacity-50"
             >
                 {isGeneratingNext ? (
                     <><Loader2 className="w-5 h-5 animate-spin" /> Gerando...</>
@@ -2097,7 +2097,7 @@ const StudentDashboard: React.FC = () => {
                     <button 
                         onClick={handleScheduleSimuladoConfirm}
                         disabled={!simuladoDate}
-                        className="w-full py-3 bg-[var(--plan-theme)] hover:brightness-110 text-white rounded-xl text-xs font-black uppercase tracking-widest shadow-lg shadow-[var(--plan-theme)]/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="w-full py-3 bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] rounded-xl text-xs font-black uppercase tracking-widest shadow-lg shadow-[var(--plan-theme)]/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         Confirmar Agendamento
                     </button>
@@ -2126,7 +2126,7 @@ const StudentDashboard: React.FC = () => {
                     <div className="flex flex-col w-full gap-3">
                         <button 
                             onClick={handleConfirmStart}
-                            className="w-full py-4 bg-[var(--plan-theme)] hover:brightness-110 text-white font-black text-sm rounded-xl uppercase tracking-wider transition-all shadow-lg shadow-[var(--plan-theme)]/20"
+                            className="w-full py-4 bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] font-black text-sm rounded-xl uppercase tracking-wider transition-all shadow-lg shadow-[var(--plan-theme)]/20"
                         >
                             Estou pronto, Iniciar Agora
                         </button>

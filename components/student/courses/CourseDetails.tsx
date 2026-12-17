@@ -818,8 +818,8 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
 
               <div className="absolute top-4 left-4">
                 {event.status === 'live' ? (
-                  <div className="flex items-center gap-2 bg-[var(--plan-theme)] text-white px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest animate-pulse shadow-[0_0_15px_rgba(var(--plan-theme-rgb),0.5)]">
-                    <div className="w-1.5 h-1.5 bg-white rounded-full" />
+                  <div className="flex items-center gap-2 bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest animate-pulse shadow-[0_0_15px_rgba(var(--plan-theme-rgb),0.5)]">
+                    <div className="w-1.5 h-1.5 bg-current rounded-full" />
                     Ao Vivo Agora
                   </div>
                 ) : (
@@ -852,7 +852,7 @@ export function CourseDetails({ course, onBack, isInsidePlan = false }: CourseDe
                 onClick={() => navigate(`/app/eventos-ao-vivo/sala/${event.id}`)}
                 className={`w-full mt-auto flex items-center justify-center gap-2 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all duration-300 group/btn ${
                   event.status === 'live'
-                    ? 'bg-[var(--plan-theme)] hover:brightness-110 text-white shadow-lg shadow-[var(--plan-theme)]/20'
+                    ? 'bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] shadow-lg shadow-[var(--plan-theme)]/20'
                     : 'bg-zinc-800 hover:bg-zinc-700 text-white'
                 }`}
               >

@@ -503,7 +503,7 @@ const LessonRow: React.FC<LessonRowProps> = ({ lesson, isActive, isCompleted, on
                         : isActive 
                             ? lesson.type === 'system_json'
                                 ? 'bg-cyan-600 border-cyan-500 text-white shadow-lg shadow-cyan-950/50'
-                                : 'bg-[var(--plan-theme)] border-[var(--plan-theme)] text-white' 
+                                : 'bg-[var(--plan-theme)] border-[var(--plan-theme)] text-[var(--plan-theme-fg)]' 
                             : lesson.type === 'system_json'
                                 ? 'bg-black border-cyan-900/50 text-cyan-400 group-hover:border-cyan-500 group-hover:text-cyan-300'
                                 : 'bg-black border-gray-800 text-gray-500 group-hover:border-gray-600 group-hover:text-gray-300'

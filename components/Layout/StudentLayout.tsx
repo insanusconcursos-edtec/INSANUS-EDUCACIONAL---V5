@@ -15,6 +15,7 @@ import {
   isCurrentPlanLocationAllowed,
   getDefaultPlanLandingPath
 } from '../../utils/planNavigation';
+import { getPlanThemeContrast } from '../../utils/colorContrast';
 
 const StudentLayout: React.FC = () => {
   const { userData } = useAuth();
@@ -80,10 +81,7 @@ const StudentLayout: React.FC = () => {
     // Note: Detail pages like /app/presential/:id will call setCurrentProduct themselves with the correct name
   }, [location.pathname, userData?.activePlanId, userData?.currentPlanId, planTitle, setCurrentProduct]);
 
-  const hexToRgb = (hex: string) => {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}` : '239, 68, 68';
-  };
+  const themeContrast = getPlanThemeContrast(themeColor);
 
   const currentPlanId = userData?.activePlanId || userData?.currentPlanId;
   const shouldRedirectRestrictedRoute = Boolean(
@@ -95,10 +93,12 @@ const StudentLayout: React.FC = () => {
 
   return (
     <div 
-        className="flex flex-col h-screen bg-brand-black text-white font-sans overflow-hidden selection:bg-[var(--plan-theme)] selection:text-white"
+        className="flex flex-col h-screen bg-brand-black text-white font-sans overflow-hidden selection:bg-[var(--plan-theme)] selection:text-[var(--plan-theme-fg)]"
         style={{ 
-          '--plan-theme': themeColor,
-          '--plan-theme-rgb': hexToRgb(themeColor)
+          '--plan-theme': themeContrast.hex,
+          '--plan-theme-rgb': themeContrast.rgb,
+          '--plan-theme-fg': themeContrast.foreground,
+          '--plan-theme-fg-muted': themeContrast.mutedForeground
         } as React.CSSProperties}
     >
       {/* Update Listener (Global) */}

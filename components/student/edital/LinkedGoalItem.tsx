@@ -263,7 +263,7 @@ const LinkedGoalItem: React.FC<LinkedGoalItemProps> = ({
                 <div className="flex items-start gap-3 w-full">
                     <button 
                         onClick={() => isPandaVideo(video.link) && onPlayVideo ? onPlayVideo(video.link) : window.open(video.link, '_blank')}
-                        className="w-8 h-8 rounded-full bg-[var(--plan-theme)]/20 text-[var(--plan-theme)] flex items-center justify-center group-hover/video:bg-[var(--plan-theme)] group-hover/video:text-white transition-all shrink-0 mt-0.5"
+                        className="w-8 h-8 rounded-full bg-[var(--plan-theme)]/20 text-[var(--plan-theme)] flex items-center justify-center group-hover/video:bg-[var(--plan-theme)] group-hover/video:text-[var(--plan-theme-fg)] transition-all shrink-0 mt-0.5"
                     >
                         <Play size={12} className="ml-0.5" fill="currentColor" />
                     </button>

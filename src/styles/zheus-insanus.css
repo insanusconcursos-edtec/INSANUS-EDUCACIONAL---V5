@@ -49,6 +49,12 @@
 
   /* Foco acessível */
   --z-focus-ring: rgba(220, 38, 38, 0.75);
+
+  /* Tema dinâmico de planos com contraste automático */
+  --plan-theme: #ef4444;
+  --plan-theme-rgb: 239, 68, 68;
+  --plan-theme-fg: #ffffff;
+  --plan-theme-fg-muted: rgba(255, 255, 255, 0.78);
 }
 
 /* ============================================================================

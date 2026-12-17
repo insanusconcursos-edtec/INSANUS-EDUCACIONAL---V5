@@ -154,10 +154,10 @@ export const PlanSelectionPage: React.FC = () => {
                     handleSelectPlan(plan);
                   }
                 }}
-                className={`group relative aspect-square overflow-hidden rounded-2xl md:rounded-3xl transition-all duration-700 cursor-pointer shadow-2xl bg-black shrink-0 ${
+                className={`group relative aspect-[474/1000] overflow-hidden rounded-2xl transition-all duration-500 cursor-pointer shadow-2xl bg-[#0C0D10] shrink-0 ${
                   userData?.activePlanId === plan.id 
-                    ? 'ring-4 ring-red-600 ring-offset-4 ring-offset-black scale-[0.98]' 
-                    : 'hover:scale-105 hover:shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-0 hover:z-10'
+                    ? 'ring-2 ring-red-600 ring-offset-2 ring-offset-black scale-[0.98]' 
+                    : 'hover:scale-[1.03] hover:shadow-[0_20px_50px_rgba(0,0,0,0.65)] z-0 hover:z-10'
                 }`}
               >
                 {/* Badge discreto em vidro fosco quando o plano expirou mas o Assistente Nexus segue ativo */}

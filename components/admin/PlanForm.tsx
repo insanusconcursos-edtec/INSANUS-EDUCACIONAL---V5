@@ -255,47 +255,80 @@ const PlanForm: React.FC<PlanFormProps> = ({ isOpen, onClose, planToEdit, catego
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto custom-scrollbar">
-          {/* Image Upload Section */}
-          <div className="space-y-2">
-            <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest">Imagem de Capa</label>
-            
-            <input 
-              type="file" 
+          {/* Image Upload Section (Padrão Vertical 474x1000) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="z-kicker">Imagem de Capa (Vertical)</label>
+              <span className="z-num font-mono text-[10px] text-[#71717A]">474×1000px</span>
+            </div>
+
+            <input
+              type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
               accept="image/*"
               className="hidden"
             />
 
-            <div 
-              onClick={triggerFileInput}
-              className={`group relative w-full h-48 border-2 border-dashed rounded-xl overflow-hidden cursor-pointer transition-all ${
-                previewUrl ? 'border-zinc-800 hover:border-brand-red/50' : 'border-zinc-800 hover:border-zinc-600 bg-zinc-900/50'
-              }`}
-            >
-              {previewUrl ? (
-                <>
-                  <img src={previewUrl} alt="Preview" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <span className="flex items-center gap-2 text-white font-bold text-xs uppercase tracking-widest">
-                      <Upload size={16} /> Trocar Imagem
-                    </span>
+            <div className="flex items-center gap-4 p-3.5 rounded-[12px] bg-[#0C0D10] border border-white/[0.08]">
+              <div
+                onClick={triggerFileInput}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    triggerFileInput();
+                  }
+                }}
+                className="group relative w-[108px] aspect-[474/1000] shrink-0 border border-dashed border-white/[0.16] hover:border-white/[0.32] rounded-[10px] overflow-hidden cursor-pointer bg-[#12141A] transition-colors"
+              >
+                {previewUrl ? (
+                  <>
+                    <img
+                      src={previewUrl}
+                      alt="Prévia da capa 474x1000"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <Upload className="w-4 h-4 text-white" />
+                    </div>
+                  </>
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#71717A] group-hover:text-[#E4E4E7] transition-colors p-2 text-center">
+                    <ImageIcon className="w-5 h-5" strokeWidth={1.6} />
+                    <span className="text-[9px] font-mono uppercase tracking-wider">474×1000</span>
                   </div>
-                </>
-              ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-zinc-500 group-hover:text-zinc-300 transition-colors">
-                  <div className="p-4 rounded-full bg-zinc-900 border border-zinc-800 group-hover:border-brand-red/30 transition-colors">
-                    <ImageIcon size={24} />
-                  </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest">Clique para selecionar imagem</span>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-2.5">
+                <div>
+                  <p className="text-xs font-semibold text-[#F4F4F5]">
+                    Capa vertical estilo Netflix
+                  </p>
+                  <p className="text-[11px] text-[#A1A1AA] mt-0.5 leading-relaxed">
+                    Envie a arte no padrão vertical <strong className="text-[#F4F4F5] z-num">474×1000px</strong> para encaixe perfeito na vitrine de planos.
+                  </p>
                 </div>
-              )}
+
+                <button
+                  type="button"
+                  onClick={triggerFileInput}
+                  className="z-btn-secondary !min-h-[34px] !px-3 !text-xs"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                  <span>{previewUrl ? 'Trocar Capa' : 'Selecionar Capa'}</span>
+                </button>
+
+                {selectedFile && (
+                  <p className="text-[11px] text-[#10B981] font-mono truncate" title={selectedFile.name}>
+                    {selectedFile.name}
+                  </p>
+                )}
+              </div>
             </div>
-            {selectedFile && (
-               <p className="text-[10px] text-green-500 font-mono mt-1">
-                 Arquivo selecionado: {selectedFile.name}
-               </p>
-            )}
           </div>
 
           <div className="space-y-2">

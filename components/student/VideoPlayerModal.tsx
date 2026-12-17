@@ -191,7 +191,7 @@ const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
 
                 <button
                     onClick={onComplete}
-                    className="flex-1 md:flex-none py-3 px-8 rounded-xl bg-[var(--plan-theme)] hover:brightness-110 text-white font-black uppercase text-xs tracking-widest shadow-[0_0_20px_rgba(var(--plan-theme-rgb),0.3)] hover:shadow-[0_0_30px_rgba(var(--plan-theme-rgb),0.5)] transition-all flex items-center justify-center gap-2 transform hover:scale-105"
+                    className="flex-1 md:flex-none py-3 px-8 rounded-xl bg-[var(--plan-theme)] hover:brightness-110 text-[var(--plan-theme-fg)] font-black uppercase text-xs tracking-widest shadow-[0_0_20px_rgba(var(--plan-theme-rgb),0.3)] hover:shadow-[0_0_30px_rgba(var(--plan-theme-rgb),0.5)] transition-all flex items-center justify-center gap-2 transform hover:scale-105"
                 >
                     <CheckCircle size={18} />
                     Concluir Aula

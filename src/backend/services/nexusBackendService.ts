@@ -37,6 +37,13 @@ export interface NexusImportSimuladoInput {
 const VALID_RESULTADOS = new Set(['acerto', 'erro', 'branco']);
 const ADMIN_EMAIL = 'insanusconcursos@gmail.com';
 
+const PREVIEW_NEXUS_BASE_URL = 'https://too-mixer-suit-ideal.trycloudflare.com';
+const PREVIEW_NEXUS_SSO_SECRET = 'insanus_nexus_sso_secret_2026';
+const PREVIEW_NEXUS_API_KEY = 'insanus_nexus_dev_key_2026';
+
+const isVercelProduction = (): boolean =>
+  process.env.VERCEL === '1' && process.env.VERCEL_ENV === 'production';
+
 const toBase64Url = (input: Buffer | string): string => {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
   return buf
@@ -47,7 +54,8 @@ const toBase64Url = (input: Buffer | string): string => {
 };
 
 const getValidatedNexusBaseUrl = (): string => {
-  const raw = (process.env.NEXUS_BASE_URL || '').trim();
+  const envUrl = (process.env.NEXUS_BASE_URL || '').trim();
+  const raw = envUrl || (!isVercelProduction() ? PREVIEW_NEXUS_BASE_URL : '');
   if (!raw) {
     throw new NexusServiceError('NEXUS_BASE_URL não configurada no servidor.', 500);
   }
@@ -61,6 +69,24 @@ const getValidatedNexusBaseUrl = (): string => {
     throw new NexusServiceError('NEXUS_BASE_URL deve usar protocolo HTTP ou HTTPS.', 500);
   }
   return raw.replace(/\/+$/, '');
+};
+
+const getNexusSsoSecret = (): string => {
+  const envSecret = (process.env.INSANUS_NEXUS_SSO_SECRET || '').trim();
+  const secret = envSecret || (!isVercelProduction() ? PREVIEW_NEXUS_SSO_SECRET : '');
+  if (!secret) {
+    throw new NexusServiceError('INSANUS_NEXUS_SSO_SECRET não configurada no servidor.', 500);
+  }
+  return secret;
+};
+
+const getNexusApiKey = (): string => {
+  const envApiKey = (process.env.INSANUS_NEXUS_API_KEY || '').trim();
+  const apiKey = envApiKey || (!isVercelProduction() ? PREVIEW_NEXUS_API_KEY : '');
+  if (!apiKey) {
+    throw new NexusServiceError('INSANUS_NEXUS_API_KEY não configurada no servidor.', 500);
+  }
+  return apiKey;
 };
 
 const toMillisSafe = (val: unknown): number | null => {
@@ -543,10 +569,7 @@ export const handleNexusSsoRequest = async (
   const authUser = await verifyFirebaseBearerToken(authorizationHeader);
 
   const nexusBaseUrl = getValidatedNexusBaseUrl();
-  const secret = (process.env.INSANUS_NEXUS_SSO_SECRET || '').trim();
-  if (!secret) {
-    throw new NexusServiceError('INSANUS_NEXUS_SSO_SECRET não configurada no servidor.', 500);
-  }
+  const secret = getNexusSsoSecret();
 
   const rawBody = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const reqUid = typeof rawBody.uid === 'string' ? rawBody.uid.trim() : '';
@@ -713,10 +736,7 @@ export const handleNexusImportSimuladoRequest = async (
   }
 
   const nexusBaseUrl = getValidatedNexusBaseUrl();
-  const apiKey = (process.env.INSANUS_NEXUS_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new NexusServiceError('INSANUS_NEXUS_API_KEY não configurada no servidor.', 500);
-  }
+  const apiKey = getNexusApiKey();
 
   const targetUrl = `${nexusBaseUrl}/api/integracao/insanus/importar_simulado`;
 

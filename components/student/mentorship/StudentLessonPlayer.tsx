@@ -122,7 +122,7 @@ export function StudentLessonPlayer({ module, planId, onBack }: StudentLessonPla
                     <div className="text-center">
                         <FileIcon />
                         <p className="mt-2 text-gray-400">Esta aula é um material de leitura.</p>
-                        <a href={pdfContent.fileUrl} target="_blank" rel="noreferrer" className="mt-4 inline-block px-6 py-2 bg-[var(--plan-theme)] text-white rounded hover:brightness-110 transition-colors">
+                        <a href={pdfContent.fileUrl} target="_blank" rel="noreferrer" className="mt-4 inline-block px-6 py-2 bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] rounded hover:brightness-110 transition-colors">
                             Ler PDF
                         </a>
                     </div>

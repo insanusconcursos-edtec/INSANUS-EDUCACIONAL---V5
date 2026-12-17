@@ -620,14 +620,20 @@ const StudentNavbar: React.FC = () => {
                     className={`
                       relative h-10 px-3.5 flex items-center justify-center rounded-md text-[10px] font-bold tracking-widest uppercase transition-all duration-300 gap-2 whitespace-nowrap shrink-0
                       ${isActive 
-                        ? (item.isSpecial ? 'bg-[var(--plan-theme)] text-white shadow-lg shadow-[var(--plan-theme)]/40' : 'text-white bg-zinc-800') 
+                        ? (item.isSpecial ? 'bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] shadow-lg shadow-[var(--plan-theme)]/30' : 'text-white bg-zinc-800') 
                         : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'}
                     `}
                   >
                     {item.icon}
                     <span>{item.label}</span>
                     {item.locked && (
-                      <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                      <Lock
+                        className={`w-3 h-3 shrink-0 ${
+                          isActive && item.isSpecial
+                            ? 'text-[var(--plan-theme-fg-muted)]'
+                            : 'text-zinc-400'
+                        }`}
+                      />
                     )}
                     {typeof item.badge === 'number' && item.badge > 0 && (
                       <span

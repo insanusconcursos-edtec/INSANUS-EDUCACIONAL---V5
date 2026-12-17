@@ -549,7 +549,7 @@ const PlanEditor: React.FC = () => {
       )}
 
       {activeTab === 'VISUAL' && plan && (
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto z-scrollbar pr-1 pb-12">
              <PlanVisualEditor plan={plan} onUpdate={handleUpdatePlan} />
           </div>
       )}

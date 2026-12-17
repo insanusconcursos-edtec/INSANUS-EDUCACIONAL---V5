@@ -83,7 +83,7 @@ export const MentorshipCard: React.FC<MentorshipCardProps> = ({ module, onClick 
             
             {/* Botão de Ação */}
             <div className="flex items-center gap-2">
-            <button className="bg-[var(--plan-theme)] text-white rounded-full p-2 shadow-lg hover:brightness-110 transition-colors flex items-center justify-center">
+            <button className="bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] rounded-full p-2 shadow-lg hover:brightness-110 transition-colors flex items-center justify-center">
                 <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </button>
             <span className="text-[10px] text-gray-300 font-bold uppercase tracking-wider">Acessar</span>

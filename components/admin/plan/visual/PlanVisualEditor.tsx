@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { Trash2, Upload, Loader2 } from 'lucide-react';
+import { Trash2, Upload, Loader2, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Plan } from '../../../services/planService';
+import { Plan } from '../../../../services/planService';
 import { storage } from '../../../../services/firebase';
+import { getPlanThemeContrast } from '../../../../utils/colorContrast';
 
 interface PlanVisualEditorProps {
   plan: Plan;
@@ -40,7 +41,7 @@ const BannerInput = ({
       toast.success('Imagem enviada e salva com sucesso!');
     } catch (error) {
       console.error("Upload failed", error);
-      alert("Erro ao fazer upload da imagem");
+      toast.error("Erro ao fazer upload da imagem.");
     } finally {
       setUploading(false);
     }
@@ -96,27 +97,49 @@ export const PlanVisualEditor: React.FC<PlanVisualEditorProps> = ({ plan, onUpda
     { id: 'mentorship', title: 'Mentoria' },
   ] as const;
 
+  const themeContrast = getPlanThemeContrast(plan.themeColor || '#EF4444');
+
   return (
-    <div className="p-6 space-y-8">
+    <div className="p-2 md:p-4 pb-10 space-y-6">
       {/* SEÇÃO DE CORES (NOVO) */}
       <div className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl shadow-xl overflow-hidden relative">
           {/* Subtle Glow based on theme */}
           <div 
               className="absolute -top-24 -right-24 w-48 h-48 rounded-full blur-[100px] opacity-20 pointer-events-none transition-colors duration-500"
-              style={{ backgroundColor: plan.themeColor || '#EF4444' }}
+              style={{ backgroundColor: themeContrast.hex }}
           ></div>
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-              <div>
-                  <h3 className="text-lg font-black text-white uppercase tracking-tighter mb-1">Identidade Visual</h3>
-                  <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest">Defina a cor temática deste plano para a visão do aluno.</p>
+              <div className="space-y-2.5">
+                  <div>
+                    <h3 className="text-lg font-black text-white uppercase tracking-tighter mb-1">Identidade Visual</h3>
+                    <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest">Defina a cor temática deste plano para a visão do aluno.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <span
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md text-[10px] font-bold tracking-widest uppercase shadow-md transition-colors"
+                      style={{
+                        backgroundColor: themeContrast.hex,
+                        color: themeContrast.foreground
+                      }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Prévia da Aba Ativa</span>
+                    </span>
+                    <span className="text-[11px] text-zinc-400">
+                      Contraste automático:{' '}
+                      <strong className="text-zinc-200">
+                        {themeContrast.isLight ? 'texto e ícones escuros' : 'texto e ícones claros'}
+                      </strong>
+                    </span>
+                  </div>
               </div>
 
               <div className="flex items-center gap-4 bg-zinc-950 p-4 rounded-xl border border-zinc-800 shadow-inner">
                   <div className="relative group">
                     <input 
                         type="color" 
-                        value={plan.themeColor || '#EF4444'} 
+                        value={themeContrast.hex} 
                         onChange={(e) => onUpdate({ themeColor: e.target.value.toUpperCase() })}
                         className="w-12 h-12 bg-transparent border-none cursor-pointer rounded-lg overflow-hidden [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch]:rounded-lg shadow-lg group-hover:scale-105 transition-transform"
                     />

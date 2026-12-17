@@ -711,7 +711,7 @@ const TopicItem: React.FC<TopicItemProps> = memo(({
                         <button 
                             onClick={confirmCompletion}
                             disabled={isProcessing}
-                            className={`flex-1 py-3 rounded-lg text-white font-black uppercase text-xs tracking-widest transition-all shadow-lg flex items-center justify-center gap-2 ${isFullyComplete ? 'bg-[var(--plan-theme)] hover:brightness-110 shadow-[var(--plan-theme)]/20' : 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-900/20'}`}
+                            className={`flex-1 py-3 rounded-lg font-black uppercase text-xs tracking-widest transition-all shadow-lg flex items-center justify-center gap-2 ${isFullyComplete ? 'bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] hover:brightness-110 shadow-[var(--plan-theme)]/20' : 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-emerald-900/20'}`}
                         >
                             {isProcessing ? <Loader2 size={14} className="animate-spin" /> : 'Confirmar'}
                         </button>
