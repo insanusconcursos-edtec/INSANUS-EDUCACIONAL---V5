@@ -8,6 +8,7 @@ export interface MentorshipContent {
   // Campos específicos
   videoUrl?: string;     // Para Panda/YouTube
   videoProvider?: 'panda' | 'youtube';
+  pandaVideoId?: string | null; // ID original no Panda Vídeo (anti-duplicidade em lote)
   fileUrl?: string;      // Para PDF
   linkUrl?: string;      // Para Link externo
   textContent?: string;  // Para Avisos
@@ -32,6 +33,10 @@ export interface MentorshipModule {
   // Configuração de Bloqueio
   isLocked?: boolean;
   releaseDate?: string; // ISO Date String (YYYY-MM-DD)
+  // Vínculo opcional com pasta do Panda Vídeo para sincronização em lote
+  pandaFolderId?: string | null;
+  pandaFolderName?: string | null;
+  pandaFolderPath?: string | null;
 }
 
 export interface MentorshipSection {

@@ -1,7 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { toast } from 'react-hot-toast';
+import { Search, PlayCircle, X, Loader2 } from 'lucide-react';
 import { MentorshipLesson, MentorshipContent, ContentType } from '../../../../types/mentorship';
 import { mentorshipService } from '../../../../services/mentorshipService';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
+import { PandaVideoSelector } from '../../ui/PandaVideoSelector';
+import { PandaVideoPlayer } from '../../../ui/video/PandaVideoPlayer';
+import { pandaService } from '../../../../services/pandaService';
+import {
+  extractPandaVideoId,
+  getPandaEmbedUrl,
+  resolvePandaEmbedUrl,
+  PandaVideo
+} from '../../../../utils/pandaUtils';
+import { isPandaVideo } from '../../../../utils/videoHelpers';
 
 // Função auxiliar simples para gerar ID
 const generateId = () => Date.now().toString(36) + Math.random().toString(36).substr(2);
@@ -34,9 +46,16 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
   // --- ESTADOS DO FORMULÁRIO ---
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
+  const [videoProvider, setVideoProvider] = useState<'panda' | 'youtube'>('panda');
   const [text, setText] = useState('');
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // --- PANDA VIDEO PICKER & PREVIEW ---
+  const [isPandaSelectorOpen, setIsPandaSelectorOpen] = useState(false);
+  const [lastPandaFolderId, setLastPandaFolderId] = useState<string | null>(null);
+  const [isSelectingPandaVideo, setIsSelectingPandaVideo] = useState(false);
+  const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -45,10 +64,12 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
   const resetForm = () => {
     setTitle('');
     setUrl('');
+    setVideoProvider('panda');
     setText('');
     setPdfFile(null);
     setActiveTab(null);
     setEditingContentId(null); // Sai do modo de edição
+    setPreviewVideoUrl(null);
   };
 
   // --- PREPARAR PARA EDIÇÃO ---
@@ -58,7 +79,13 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
     setTitle(content.title);
     
     // Preenche os campos baseados no tipo
-    if (content.type === 'video') setUrl(content.videoUrl || '');
+    if (content.type === 'video') {
+      const currentVideoUrl = content.videoUrl || '';
+      setUrl(currentVideoUrl);
+      setVideoProvider(
+        content.videoProvider || (isPandaVideo(currentVideoUrl) ? 'panda' : 'youtube')
+      );
+    }
     if (content.type === 'link') setUrl(content.linkUrl || '');
     if (content.type === 'text') setText(content.textContent || '');
     
@@ -67,14 +94,95 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
     setPdfFile(null);
   };
 
+  // --- SELEÇÃO DIRETA NO PANDA VÍDEO ---
+  const handleSelectPandaVideo = async (video: PandaVideo) => {
+    if (isSelectingPandaVideo) return;
+
+    const toastId = toast.loading('Buscando link do vídeo no Panda...');
+    try {
+      setIsSelectingPandaVideo(true);
+
+      // 1. Busca os detalhes completos do vídeo para garantir o Playback ID
+      const videoDetails = await pandaService.getVideoDetails(video.id);
+
+      if (!videoDetails) {
+        throw new Error('Não foi possível carregar os detalhes do vídeo.');
+      }
+
+      // 2. Extração rigorosa (Parser de URL via utilitário)
+      const playbackId = extractPandaVideoId(videoDetails);
+
+      // 3. Trava de Segurança Definitiva (Fail-Fast)
+      if (!playbackId) {
+        toast.error(
+          'Este vídeo não possui uma URL de embed pública válida no Panda. Verifique se ainda está processando ou com embed desativado.',
+          { id: toastId, duration: 5000 }
+        );
+        console.error('Falha Crítica: Playback ID não encontrado nas URLs. Objeto:', videoDetails);
+        return;
+      }
+
+      // 4. Montagem Estrita da URL Embed do Panda
+      const embedUrl = getPandaEmbedUrl(videoDetails, playbackId);
+
+      // 5. Injeção no formulário
+      setUrl(embedUrl);
+      setVideoProvider('panda');
+
+      const pandaTitle = (videoDetails.title || videoDetails.name || video.title || '').trim();
+      if (pandaTitle) {
+        setTitle(pandaTitle);
+      }
+
+      // 6. Memória da última pasta aberta no Panda
+      const folderId = videoDetails.folder_id || video.folder_id;
+      if (folderId) {
+        setLastPandaFolderId(folderId);
+      }
+
+      setIsPandaSelectorOpen(false);
+      toast.success('Vídeo do Panda selecionado com sucesso!', { id: toastId });
+    } catch (error) {
+      console.error('Erro ao selecionar vídeo do Panda:', error);
+      toast.error('Erro ao carregar os detalhes do vídeo no Panda.', { id: toastId });
+    } finally {
+      setIsSelectingPandaVideo(false);
+    }
+  };
+
   // --- SALVAR (CRIAR OU ATUALIZAR) ---
   const handleSaveContent = async () => {
-    if (!title.trim()) return alert('O título é obrigatório.');
+    if (!title.trim()) {
+      toast.error('O título é obrigatório.');
+      return;
+    }
     if (!activeTab) return;
+
+    if (activeTab === 'video' && !url.trim()) {
+      toast.error('Selecione um vídeo no Panda Vídeo ou informe o link do vídeo.');
+      return;
+    }
+
+    if (activeTab === 'link' && !url.trim()) {
+      toast.error('Informe a URL do link.');
+      return;
+    }
 
     setIsSaving(true);
     try {
-      let finalFileUrl = undefined;
+      let finalFileUrl: string | undefined = undefined;
+      let finalVideoUrl = url.trim();
+      let finalVideoProvider: 'panda' | 'youtube' = videoProvider;
+
+      if (activeTab === 'video') {
+        if (videoProvider === 'panda' || isPandaVideo(finalVideoUrl)) {
+          const resolved = resolvePandaEmbedUrl(finalVideoUrl);
+          if (resolved.isValid && resolved.embedUrl) {
+            finalVideoUrl = resolved.embedUrl;
+            finalVideoProvider = 'panda';
+          }
+        }
+      }
 
       // Lógica de Upload de PDF
       if (activeTab === 'pdf') {
@@ -90,12 +198,12 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
 
       // Cria o objeto base
       const contentData: Partial<MentorshipContent> = {
-        title,
+        title: title.trim(),
         type: activeTab,
         // Spread Condicional Seguro
-        ...(activeTab === 'video' && { videoUrl: url }),
-        ...(activeTab === 'link' && { linkUrl: url }),
-        ...(activeTab === 'pdf' && { fileUrl: finalFileUrl }),
+        ...(activeTab === 'video' && { videoUrl: finalVideoUrl, videoProvider: finalVideoProvider }),
+        ...(activeTab === 'link' && { linkUrl: url.trim() }),
+        ...(activeTab === 'pdf' && finalFileUrl ? { fileUrl: finalFileUrl } : {}),
         ...(activeTab === 'text' && { textContent: text }),
       };
 
@@ -115,22 +223,24 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
             createdAt: new Date().toISOString(),
             title: contentData.title!,
             type: contentData.type!,
-            videoUrl: contentData.videoUrl,
-            linkUrl: contentData.linkUrl,
-            fileUrl: contentData.fileUrl,
-            textContent: contentData.textContent
+            ...(contentData.videoUrl ? { videoUrl: contentData.videoUrl } : {}),
+            ...(contentData.videoProvider ? { videoProvider: contentData.videoProvider } : {}),
+            ...(contentData.linkUrl ? { linkUrl: contentData.linkUrl } : {}),
+            ...(contentData.fileUrl ? { fileUrl: contentData.fileUrl } : {}),
+            ...(contentData.textContent !== undefined ? { textContent: contentData.textContent } : {}),
         };
         updatedContents.push(newContent);
       }
 
       setContents(updatedContents);
       await onSaveLesson({ ...lesson, contents: updatedContents });
+      toast.success(editingContentId ? 'Conteúdo atualizado!' : 'Conteúdo adicionado!');
       
       resetForm();
 
     } catch (error) {
       console.error(error);
-      alert('Erro ao salvar conteúdo.');
+      toast.error('Erro ao salvar conteúdo.');
     } finally {
       setIsSaving(false);
     }
@@ -149,7 +259,7 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
     await onSaveLesson({ ...lesson, contents: newContents });
   };
 
-// --- EXCLUIR ---
+  // --- EXCLUIR ---
   const handleConfirmDelete = (contentId: string) => {
     setContentToDelete(contentId);
   };
@@ -235,6 +345,9 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
                                     <h5 className={`font-bold text-sm truncate ${isEditingThis ? 'text-red-500' : 'text-white'}`}>{content.title}</h5>
                                     <div className="flex items-center gap-2 mt-1">
                                         <span className="text-[10px] text-gray-500 uppercase font-mono bg-black px-1.5 rounded border border-gray-800">{content.type}</span>
+                                        {content.type === 'video' && (content.videoProvider === 'panda' || isPandaVideo(content.videoUrl || '')) && (
+                                            <span className="text-[10px] text-emerald-400 uppercase font-mono bg-emerald-950/50 px-1.5 rounded border border-emerald-800/50">Panda Vídeo</span>
+                                        )}
                                         {isEditingThis && <span className="text-[10px] bg-red-900/50 text-white px-2 rounded-full animate-pulse">Editando</span>}
                                     </div>
                                 </div>
@@ -315,15 +428,77 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
 
                             {/* VÍDEO */}
                             {activeTab === 'video' && (
-                                <div>
-                                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Link do Vídeo</label>
-                                    <input 
-                                        type="text" 
-                                        value={url}
-                                        onChange={e => setUrl(e.target.value)}
-                                        className="w-full bg-black border border-gray-700 rounded p-3 text-white focus:border-red-500 focus:outline-none transition-colors"
-                                        placeholder="https://..."
-                                    />
+                                <div className="space-y-3 bg-black/25 p-4 rounded-lg border border-gray-800">
+                                    {/* Seletor de Plataforma */}
+                                    <div className="flex items-center gap-5">
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="mentorship-video-provider"
+                                                checked={videoProvider === 'panda'}
+                                                onChange={() => setVideoProvider('panda')}
+                                                className="accent-red-600 cursor-pointer"
+                                            />
+                                            <span className="text-xs font-bold uppercase tracking-wider text-gray-200">Panda Vídeo</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="mentorship-video-provider"
+                                                checked={videoProvider === 'youtube'}
+                                                onChange={() => setVideoProvider('youtube')}
+                                                className="accent-red-600 cursor-pointer"
+                                            />
+                                            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">YouTube / Outro</span>
+                                        </label>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">
+                                            {videoProvider === 'panda' ? 'Link Embed / ID do Panda Vídeo' : 'Link do Vídeo'}
+                                        </label>
+                                        <input 
+                                            type="text" 
+                                            value={url}
+                                            onChange={e => setUrl(e.target.value)}
+                                            className="w-full bg-black border border-gray-700 rounded p-3 text-white text-sm focus:border-red-500 focus:outline-none transition-colors"
+                                            placeholder={videoProvider === 'panda' ? 'Selecione abaixo ou cole a URL/ID do Panda Vídeo...' : 'https://...'}
+                                        />
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {videoProvider === 'panda' && (
+                                            <button
+                                                type="button"
+                                                disabled={isSelectingPandaVideo}
+                                                onClick={() => setIsPandaSelectorOpen(true)}
+                                                className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white border border-zinc-700 hover:border-red-500/50 rounded-lg text-xs font-bold uppercase tracking-wider transition-all disabled:opacity-50"
+                                            >
+                                                {isSelectingPandaVideo ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : (
+                                                    <Search size={14} />
+                                                )}
+                                                Buscar no Panda Vídeo
+                                            </button>
+                                        )}
+
+                                        {url.trim() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const resolved = resolvePandaEmbedUrl(url.trim());
+                                                    setPreviewVideoUrl(
+                                                        resolved.isValid && resolved.embedUrl ? resolved.embedUrl : url.trim()
+                                                    );
+                                                }}
+                                                className="flex items-center gap-2 px-3 py-2 bg-red-600/15 hover:bg-red-600/25 text-red-400 hover:text-red-300 border border-red-500/30 rounded-lg text-xs font-bold uppercase tracking-wider transition-all"
+                                            >
+                                                <PlayCircle size={14} />
+                                                Prévia
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             )}
 
@@ -430,6 +605,45 @@ export function MentorshipContentModal({ isOpen, onClose, lesson, planId, onSave
             onConfirm={executeDeleteContent}
             onCancel={() => setContentToDelete(null)}
         />
+
+        {/* Modal Seletor de Vídeos do Panda Vídeo */}
+        {isPandaSelectorOpen && (
+            <PandaVideoSelector
+                initialFolderId={lastPandaFolderId}
+                onSelect={handleSelectPandaVideo}
+                onClose={() => setIsPandaSelectorOpen(false)}
+            />
+        )}
+
+        {/* Modal de Prévia do Vídeo */}
+        {previewVideoUrl && (
+            <div
+                className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-in fade-in duration-200"
+                onClick={() => setPreviewVideoUrl(null)}
+            >
+                <div
+                    className="relative w-full max-w-4xl bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200"
+                    onClick={e => e.stopPropagation()}
+                >
+                    <div className="p-4 border-b border-zinc-800 flex justify-between items-center bg-zinc-900">
+                        <span className="text-sm font-bold text-white flex items-center gap-2">
+                            <PlayCircle size={16} className="text-red-500" />
+                            Prévia do Vídeo{title ? ` — ${title}` : ''}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setPreviewVideoUrl(null)}
+                            className="text-zinc-500 hover:text-white transition-colors"
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                    <div className="p-0 bg-black">
+                        <PandaVideoPlayer url={previewVideoUrl} title={title || 'Prévia do Vídeo'} />
+                    </div>
+                </div>
+            </div>
+        )}
       </div>
     </div>
   );

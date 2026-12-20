@@ -1,8 +1,12 @@
 
 import React, { useState } from 'react';
-import { Settings } from 'lucide-react';
-import { MentorshipModule, MentorshipLesson, MentorshipContent } from '../../../../types/mentorship';
+import { Settings, PlayCircle, Link2 } from 'lucide-react';
+import { MentorshipModule, MentorshipLesson } from '../../../../types/mentorship';
 import { MentorshipContentModal } from './MentorshipContentModal';
+import {
+  MentorshipPandaBatchImportModal,
+  MentorshipLinkedFolderUpdate
+} from './MentorshipPandaBatchImportModal';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
 
 // Função auxiliar simples para gerar ID
@@ -44,6 +48,12 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
   // --- MODAL DE CONTEÚDOS ---
   const [selectedLessonForContent, setSelectedLessonForContent] = useState<MentorshipLesson | null>(null);
 
+  // --- MODAL DE CADASTRAMENTO EM LOTE (PANDA VÍDEO) ---
+  const [pandaBatchTarget, setPandaBatchTarget] = useState<{
+    targetId: string;
+    isSubfolder: boolean;
+  } | null>(null);
+
   // --- HELPER: ENCONTRAR CONTAINER ATUAL (Recursividade) ---
   const getCurrentContainer = () => {
     let current: any = module;
@@ -84,6 +94,71 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
     const targetId = navigationPath.length > 0 ? navigationPath[navigationPath.length - 1].id : module.id;
     // Se targetId for igual ao module.id, passamos null para indicar raiz
     const newRoot = updateTree(module, targetId === module.id ? null : targetId, () => updatedNode);
+    await onUpdateModule(newRoot);
+  };
+
+  // --- HELPER: ENCONTRAR E ATUALIZAR QUALQUER NÓ DA ÁRVORE PELO ID ---
+  const findNodeById = (root: MentorshipModule, targetId: string): MentorshipModule | null => {
+    if (root.id === targetId) return root;
+    for (const sub of root.subModules || []) {
+      const found = findNodeById(sub, targetId);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const updateNodeById = (
+    root: MentorshipModule,
+    targetId: string,
+    updater: (node: MentorshipModule) => MentorshipModule
+  ): MentorshipModule => {
+    if (root.id === targetId) {
+      return updater(root);
+    }
+    if (!root.subModules?.length) return root;
+    return {
+      ...root,
+      subModules: root.subModules.map((sub) => updateNodeById(sub, targetId, updater))
+    };
+  };
+
+  const pandaBatchContainer = pandaBatchTarget
+    ? findNodeById(module, pandaBatchTarget.targetId)
+    : null;
+
+  const getNextOrderForContainer = (container: MentorshipModule): number => {
+    const items = getSortedMixedItems(container);
+    const maxOrder = items.length > 0 ? Math.max(...items.map((i) => i.order)) : -1;
+    return maxOrder + 1;
+  };
+
+  const handleConfirmPandaBatchImport = async (
+    createdLessons: MentorshipLesson[],
+    linkedFolderUpdate?: MentorshipLinkedFolderUpdate
+  ) => {
+    if (!pandaBatchTarget) return;
+    const newRoot = updateNodeById(module, pandaBatchTarget.targetId, (node) => ({
+      ...node,
+      lessons: [...(node.lessons || []), ...createdLessons],
+      ...(linkedFolderUpdate
+        ? {
+            pandaFolderId: linkedFolderUpdate.pandaFolderId,
+            pandaFolderName: linkedFolderUpdate.pandaFolderName,
+            pandaFolderPath: linkedFolderUpdate.pandaFolderPath
+          }
+        : {})
+    }));
+    await onUpdateModule(newRoot);
+  };
+
+  const handleUnlinkPandaFolder = async () => {
+    if (!pandaBatchTarget) return;
+    const newRoot = updateNodeById(module, pandaBatchTarget.targetId, (node) => ({
+      ...node,
+      pandaFolderId: null,
+      pandaFolderName: null,
+      pandaFolderPath: null
+    }));
     await onUpdateModule(newRoot);
   };
 
@@ -291,8 +366,19 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
                                             <button onClick={() => setEditingId(null)} className="text-gray-500 hover:text-gray-300"><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
                                         </div>
                                     ) : (
-                                        <div className="flex-1">
-                                            <h4 className="text-white font-bold text-sm">{item.data.title}</h4>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <h4 className="text-white font-bold text-sm">{item.data.title}</h4>
+                                                {item.data.pandaFolderId && (
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/40 text-emerald-400 text-[9px] font-bold uppercase tracking-wider"
+                                                        title={`Pasta vinculada no Panda: ${item.data.pandaFolderPath || item.data.pandaFolderName || item.data.pandaFolderId}`}
+                                                    >
+                                                        <Link2 size={10} />
+                                                        Panda Vinculada
+                                                    </span>
+                                                )}
+                                            </div>
                                             <p className="text-[10px] text-gray-500">{(item.data.lessons?.length || 0) + (item.data.subModules?.length || 0)} itens</p>
                                         </div>
                                     )}
@@ -306,6 +392,15 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
                                             <button disabled={isFirst} onClick={() => handleMoveItem(index, 'up')} className={`text-gray-600 hover:text-white ${isFirst ? 'opacity-30 cursor-not-allowed' : ''}`}><svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" /></svg></button>
                                             <button disabled={isLast} onClick={() => handleMoveItem(index, 'down')} className={`text-gray-600 hover:text-white ${isLast ? 'opacity-30 cursor-not-allowed' : ''}`}><svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7 7" /></svg></button>
                                         </div>
+
+                                        <button
+                                            onClick={() => setPandaBatchTarget({ targetId: item.data.id, isSubfolder: true })}
+                                            className="px-2.5 py-1 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-emerald-400 hover:text-emerald-300 text-[10px] font-bold uppercase rounded transition-colors flex items-center gap-1.5 mr-1 whitespace-nowrap"
+                                            title={item.data.pandaFolderId ? 'Sincronizar ou importar aulas em lote do Panda nesta pasta' : 'Importar aulas em lote do Panda Vídeo dentro desta pasta'}
+                                        >
+                                            <PlayCircle size={13} />
+                                            + Lote Panda
+                                        </button>
 
                                         <button onClick={() => { setEditingId(item.data.id); setEditTitleTemp(item.data.title); }} className="p-2 text-gray-500 hover:text-white hover:bg-gray-700 rounded transition-colors"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg></button>
                                         <button onClick={() => setItemToDelete({id: item.data.id, type: 'submodule'})} className="p-2 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded transition-colors"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>
@@ -467,27 +562,44 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
             </div>
 
             {/* Botões de Ação Principais */}
-            <div className="flex gap-3">
-                {/* BOTÃO DE CONFIGURAÇÕES (NOVO) */}
+            <div className="flex flex-wrap gap-2.5">
+                {/* BOTÃO DE CONFIGURAÇÕES */}
                 <button 
                     onClick={onEdit}
-                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 px-4 py-2 rounded font-bold text-sm uppercase transition-colors flex items-center gap-2"
+                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 px-4 py-2 rounded font-bold text-xs uppercase transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
-                    <Settings size={16} /> Configurações
+                    <Settings size={15} /> Configurações
                 </button>
 
                 {!isCreatingSubmodule && !isCreatingLesson && (
                     <>
                         <button 
                             onClick={() => setIsCreatingSubmodule(true)}
-                            className="bg-[#1a1d24] hover:bg-gray-700 text-white border border-gray-600 px-4 py-2 rounded font-bold text-sm uppercase transition-colors flex items-center gap-2"
+                            className="bg-[#1a1d24] hover:bg-gray-700 text-white border border-gray-600 px-4 py-2 rounded font-bold text-xs uppercase transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
                         >
                             <svg className="w-4 h-4 text-yellow-500" fill="currentColor" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
                             Nova Pasta
                         </button>
+                        <button
+                            onClick={() =>
+                              setPandaBatchTarget({
+                                targetId: currentContainer.id,
+                                isSubfolder: navigationPath.length > 0
+                              })
+                            }
+                            className="px-4 py-2 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-emerald-400 hover:text-emerald-300 font-bold uppercase text-xs rounded flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                            title={
+                              navigationPath.length > 0
+                                ? `Cadastrar aulas em lote dentro da pasta "${currentContainer.title}" a partir do Panda Vídeo`
+                                : 'Cadastrar aulas em lote diretamente na raiz deste módulo a partir do Panda Vídeo'
+                            }
+                        >
+                            <PlayCircle size={15} />
+                            + Lote Panda
+                        </button>
                         <button 
                             onClick={() => setIsCreatingLesson(true)}
-                            className="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded font-bold text-sm uppercase transition-colors flex items-center gap-2 shadow-lg shadow-red-900/20"
+                            className="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded font-bold text-xs uppercase transition-colors flex items-center gap-2 shadow-lg shadow-red-900/20 whitespace-nowrap shrink-0"
                         >
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                             Nova Aula
@@ -542,6 +654,20 @@ export function MentorshipModuleDetail({ planId, module, onBack, onEdit, onUpdat
             lesson={selectedLessonForContent}
             planId={planId}
             onSaveLesson={handleUpdateLessonContents}
+        />
+      )}
+
+      {/* Modal de Cadastramento em Lote via Panda Vídeo */}
+      {pandaBatchTarget && pandaBatchContainer && (
+        <MentorshipPandaBatchImportModal
+            isOpen={!!pandaBatchTarget}
+            onClose={() => setPandaBatchTarget(null)}
+            moduleTitle={module.title}
+            targetContainer={pandaBatchContainer}
+            isSubfolder={pandaBatchTarget.isSubfolder}
+            startingOrder={getNextOrderForContainer(pandaBatchContainer)}
+            onConfirmImport={handleConfirmPandaBatchImport}
+            onUnlinkFolder={handleUnlinkPandaFolder}
         />
       )}
 

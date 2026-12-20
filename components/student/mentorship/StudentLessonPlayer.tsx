@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { MentorshipModule, MentorshipLesson } from '../../../types/mentorship';
 import { mentorshipService } from '../../../services/mentorshipService';
 import { useAuth } from '../../../contexts/AuthContext';
+import { resolvePandaEmbedUrl } from '../../../utils/pandaUtils';
+import { isPandaVideo } from '../../../utils/videoHelpers';
 
 // Ícones
 const PlayIcon = () => <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>;
@@ -18,11 +20,17 @@ interface StudentLessonPlayerProps {
 export function StudentLessonPlayer({ module, planId, onBack }: StudentLessonPlayerProps) {
   const { currentUser: user } = useAuth(); // Pegar ID do usuário logado (useAuth returns currentUser)
   const [activeLesson, setActiveLesson] = useState<MentorshipLesson | null>(null);
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   
   // ESTADO DE PROGRESSO: Lista de IDs das aulas concluídas
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
   const [isLoadingProgress, setIsLoadingProgress] = useState(false);
+
+  useEffect(() => {
+    const firstVideo = activeLesson?.contents?.find(c => c.type === 'video');
+    setActiveVideoId(firstVideo?.id || null);
+  }, [activeLesson?.id]);
 
   // Helper para obter itens ordenados (Aulas e Submódulos misturados)
   const getSortedItems = (lessons: MentorshipLesson[] = [], subModules: MentorshipModule[] = []) => {
@@ -96,10 +104,23 @@ export function StudentLessonPlayer({ module, planId, onBack }: StudentLessonPla
   const renderContent = () => {
     if (!activeLesson) return <div className="text-center py-20 text-gray-500">Selecione uma aula para começar.</div>;
 
-    const videoContent = activeLesson.contents?.find(c => c.type === 'video');
+    const videoContents = activeLesson.contents?.filter(c => c.type === 'video') || [];
+    const videoContent =
+      videoContents.find(c => c.id === activeVideoId) || videoContents[0];
     const pdfContent = activeLesson.contents?.find(c => c.type === 'pdf');
     const downloads = activeLesson.contents?.filter(c => c.type === 'pdf' || c.type === 'link') || [];
     const contentCount = activeLesson.contents?.length || 0;
+
+    // Resolve URL segura de embed do Panda Vídeo caso necessário
+    const resolvedVideoSrc = (() => {
+      const rawUrl = videoContent?.videoUrl || '';
+      if (!rawUrl) return '';
+      if (videoContent?.videoProvider === 'panda' || isPandaVideo(rawUrl)) {
+        const resolved = resolvePandaEmbedUrl(rawUrl);
+        return resolved.isValid && resolved.embedUrl ? resolved.embedUrl : rawUrl;
+      }
+      return rawUrl;
+    })();
     
     // Verifica se a aula atual está concluída
     const isCompleted = completedLessons.includes(activeLesson.id);
@@ -108,12 +129,12 @@ export function StudentLessonPlayer({ module, planId, onBack }: StudentLessonPla
       <div className="flex flex-col h-full">
         {/* PLAYER */}
         <div className="w-full aspect-video bg-black shrink-0 rounded-xl overflow-hidden border border-gray-800 shadow-2xl relative mb-6">
-            {videoContent ? (
+            {videoContent && resolvedVideoSrc ? (
                 <iframe 
-                    src={videoContent.videoUrl} 
+                    src={resolvedVideoSrc} 
                     className="w-full h-full" 
                     frameBorder="0" 
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
+                    allow="accelerometer; gyroscope; autoplay; clipboard-write; encrypted-media; picture-in-picture; fullscreen" 
                     allowFullScreen
                     title={videoContent.title}
                 />
@@ -133,6 +154,30 @@ export function StudentLessonPlayer({ module, planId, onBack }: StudentLessonPla
                 </div>
             )}
         </div>
+
+        {/* SELETOR DE MÚLTIPLOS VÍDEOS NA MESMA AULA (SE HOUVER > 1) */}
+        {videoContents.length > 1 && (
+            <div className="flex flex-wrap gap-2 mb-6">
+                {videoContents.map((vid, idx) => {
+                    const isSelected = vid.id === videoContent?.id;
+                    return (
+                        <button
+                            key={vid.id}
+                            type="button"
+                            onClick={() => setActiveVideoId(vid.id)}
+                            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider border transition-all ${
+                                isSelected
+                                    ? 'bg-[var(--plan-theme)] text-[var(--plan-theme-fg)] border-[var(--plan-theme)] shadow-md'
+                                    : 'bg-[#1a1d24] text-gray-300 border-gray-800 hover:border-gray-600 hover:text-white'
+                            }`}
+                        >
+                            <PlayIcon />
+                            <span>{vid.title || `Vídeo ${idx + 1}`}</span>
+                        </button>
+                    );
+                })}
+            </div>
+        )}
 
         {/* BARRA DE TÍTULO E AÇÕES */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 border-b border-gray-800 pb-6">
